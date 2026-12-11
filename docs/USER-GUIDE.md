@@ -1,7 +1,7 @@
-# Wallpapers 0.1.0 — user guide
+# Wallpapers 0.1.1 — user guide
 
 ## Install
-1. Run `Wallpapers-Setup-0.1.0.exe`. No admin rights are needed; it installs only for you.
+1. Run `Wallpapers-Setup-0.1.1.exe`. No admin rights are needed; it installs only for you.
    The setup is not signed, so Windows SmartScreen may say "unknown publisher". Choose **More info → Run anyway**.
 2. Choose the language, then the folder (default `%LOCALAPPDATA%\Programs\Wallpapers`).
 3. Choose the options: **Start with Windows** (on) and **Desktop shortcut** (off).
@@ -17,6 +17,8 @@ Start Menu → **Wallpapers** has: Wallpapers, Wallpapers Settings, Uninstall Wa
 - **Hotkeys** (can be changed in Settings → Hotkeys): Ctrl+Alt+N next picture, Ctrl+Alt+C calculator,
   Ctrl+Alt+W weather on/off, Ctrl+Alt+L like.
 - **Weather widget**: drag it anywhere. Right-click to hide it; double-click to open Settings.
+- **Widget size**: both widgets start at 50 %. Drag the bottom-right corner (small lines), or hold Ctrl and turn the
+  mouse wheel over the widget, or use Settings → Weather / Calculator → Size (30–200 %).
 - **Calculator**: works like the Windows calculator. Click the buttons or type (0–9 + − * / % Enter, Backspace,
   Esc = C, Delete = CE). Ctrl+C copies the value, Ctrl+V pastes an expression such as `(1250*1.21)/3`.
   Clicking the big value copies it. Only the last result is kept. Drag it by the title row.
@@ -29,8 +31,8 @@ Start Menu → **Wallpapers** has: Wallpapers, Wallpapers Settings, Uninstall Wa
 | Categories | which categories and how often (%), own search words |
 | Sources | Bing, Wallhaven, NASA, Unsplash / Pexels (free personal key), own folder, AI pictures |
 | Pictures | folder (default `Pictures\Wallpapers`), delete after N days, size limit |
-| Weather | on/off, place (automatic or search), °C/°F, days or day/night, widget or drawn on the picture, transparency |
-| Calculator | on/off, transparency |
+| Weather | on/off, place (automatic or search), °C/°F, days or day/night, widget or drawn on the picture, transparency, easier reading (off by default), size |
+| Calculator | on/off, transparency, size |
 | Hotkeys | change or turn off each hotkey |
 | Updates | ask / automatic / off, update address, Check now |
 
@@ -58,7 +60,7 @@ It removes the program, shortcuts and the autostart entry, and asks before it de
   to see the made image with the weather drawn on it.
 - Under Wine the preview window opens by itself, because Wine shows no wallpaper.
 
-## Known limits of 0.1.0
+## Known limits of 0.1.1
 - Automatic location uses the internet address (approximate, city level). The Windows location service is not used yet.
 - OpenAI and Stability AI pictures need your own key and were not tested without one.
 - The setup is not code-signed.

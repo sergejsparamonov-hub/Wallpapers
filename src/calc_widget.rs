@@ -4,7 +4,9 @@
 use crate::calc_model::{Calc, Key};
 use crate::i18n::{lang, t, Lang};
 use crate::ui::*;
-use crate::widgets::{alpha_of, keep_bottom, theme};
+use crate::config::Settings;
+use crate::widgets::{alpha_of, grip_cursor, grip_hittest, in_grip, keep_bottom, paint_grip, resize_begin, resize_end,
+                     resize_factor, resize_tick, theme, wheel_size, TIMER_RESIZE};
 use crate::{cfg, commit, menu};
 use std::cell::{Cell, RefCell};
 use std::ptr::{null, null_mut};
@@ -31,6 +33,8 @@ thread_local! {
     static TRACKING: Cell<bool> = const { Cell::new(false) };
     /// true while the window is active (then it may be above other windows)
     static ACTIVE: Cell<bool> = const { Cell::new(false) };
+    /// size factor while the corner is dragged
+    static LIVE_K: Cell<Option<f32>> = const { Cell::new(None) };
 }
 
 /// Buttons, row by row (label, key, style: 0 = function, 1 = digit, 2 = equals).
@@ -47,7 +51,19 @@ pub fn hwnd() -> HWND {
     HW.with(|h| h.get())
 }
 
-pub fn size() -> (i32, i32) {
+/// Size factor of the calculator (while the user drags its corner: the live value).
+pub fn calc_k(c: &Settings) -> f32 {
+    LIVE_K.with(|l| l.get()).unwrap_or(c.calc_size as f32 / 100.0)
+}
+
+/// Window size in real pixels (DPI and the size setting).
+pub fn size(c: &Settings) -> (i32, i32) {
+    let _g = widget_scale(calc_k(c));
+    dims()
+}
+
+/// Window size under the current widget scale.
+fn dims() -> (i32, i32) {
     (s(264), s(392))
 }
 
@@ -81,7 +97,7 @@ fn value_rect(w_: i32) -> RECT {
 }
 
 fn hit(x: i32, y: i32) -> i32 {
-    let (w_, h_) = size();
+    let (w_, h_) = dims();
     for i in 0..BUTTONS.len() {
         let r = button_rect(i, w_, h_);
         if x >= r.left && x < r.right && y >= r.top && y < r.bottom {
@@ -92,7 +108,7 @@ fn hit(x: i32, y: i32) -> i32 {
 }
 
 fn in_value(x: i32, y: i32) -> bool {
-    let r = value_rect(size().0);
+    let r = value_rect(dims().0);
     x >= r.left && x < r.right && y >= r.top && y < r.bottom
 }
 
@@ -103,10 +119,13 @@ unsafe fn paint(dc: HDC, w_: i32, h_: i32) {
     let th = theme(&c);
     fill(dc, rect(0, 0, w_, h_), th.bg);
     // title row
-    text(dc, t("calc_title"), rect(s(14), s(9), s(150), s(20)), font(13, 600), th.sub, LEFT);
+    // (fonts have a minimum size, so on a small calculator the hotkey is left out when it does not fit)
+    let title_w = text_width(dc, t("calc_title"), font(13, 600));
+    text(dc, t("calc_title"), rect(s(14), s(9), w_ - s(28), s(20)), font(13, 600), th.sub, LEFT);
     let hk = c.hotkeys[1];
-    if hk.on {
-        text(dc, &hk.label(), rect(w_ - s(134), s(10), s(120), s(20)), font(11, 400), th.sub, RIGHT);
+    let hk_label = hk.label();
+    if hk.on && s(14) + title_w + s(12) + text_width(dc, &hk_label, font(11, 400)) <= w_ - s(14) {
+        text(dc, &hk_label, rect(w_ - s(134), s(10), s(120), s(20)), font(11, 400), th.sub, RIGHT);
     }
     // expression + value
     let (expr, value, error) = MODEL.with(|m| {
@@ -259,8 +278,12 @@ pub unsafe fn apply() {
         return;
     }
     let (_, r) = crate::wallpaper::widget_rects(&c);
+    let radius = {
+        let _g = widget_scale(calc_k(&c));
+        s(20)
+    };
     SetWindowPos(h, HWND_BOTTOM, r.x, r.y, r.w, r.h, SWP_NOACTIVATE);
-    SetWindowRgn(h, CreateRoundRectRgn(0, 0, r.w + 1, r.h + 1, s(20), s(20)), 1);
+    SetWindowRgn(h, CreateRoundRectRgn(0, 0, r.w + 1, r.h + 1, radius, radius), 1);
     SetLayeredWindowAttributes(h, 0, alpha_of(c.calc_transp), LWA_ALPHA);
     if c.calc_on {
         if IsWindowVisible(h) == 0 {
@@ -293,9 +316,31 @@ fn point(lp: LPARAM) -> (i32, i32) {
     ((lp & 0xffff) as i16 as i32, ((lp >> 16) & 0xffff) as i16 as i32)
 }
 
+/// Size while the corner is dragged (not saved yet).
+unsafe fn live_size(k: f32) {
+    if LIVE_K.with(|l| l.replace(Some(k))) != Some(k) {
+        apply();
+    }
+}
+
+/// New size from the mouse (corner or Ctrl + wheel): save it and show it everywhere.
+unsafe fn set_size(pct: u32) {
+    LIVE_K.with(|l| l.set(None));
+    commit(|c| c.calc_size = pct);
+    apply();
+    crate::widget_moved();
+}
+
 unsafe extern "system" fn proc_(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    // layout messages work under the widget size (not the others: moving the window and the menu run
+    // message loops, and other windows must not get the widget size)
+    let _g = matches!(msg, WM_NCHITTEST | WM_PAINT | WM_MOUSEMOVE | WM_LBUTTONDOWN | WM_LBUTTONUP)
+        .then(|| widget_scale(calc_k(&cfg())));
     match msg {
         WM_NCHITTEST => {
+            if grip_hittest(h, lp) {
+                return HTCLIENT as LRESULT;
+            }
             let (sx, sy) = point(lp);
             let mut p = POINT { x: sx, y: sy };
             ScreenToClient(h, &mut p);
@@ -305,6 +350,7 @@ unsafe extern "system" fn proc_(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
                 HTCLIENT as LRESULT
             }
         }
+        WM_SETCURSOR if grip_cursor(h) => 1,
         WM_ERASEBKGND => 1,
         WM_PAINT => {
             let mut ps: PAINTSTRUCT = std::mem::zeroed();
@@ -313,6 +359,7 @@ unsafe extern "system" fn proc_(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
             GetClientRect(h, &mut r);
             let buf = Buffer::new(dc, r.right, r.bottom);
             paint(buf.dc, r.right, r.bottom);
+            paint_grip(buf.dc, r.right, r.bottom, theme(&cfg()).line);
             buf.blit(dc, 0, 0);
             EndPaint(h, &ps);
             0
@@ -336,6 +383,10 @@ unsafe extern "system" fn proc_(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
             MA_ACTIVATE as LRESULT
         }
         WM_MOUSEMOVE => {
+            if let Some(k) = resize_factor(h) {
+                live_size(k);
+                return 0;
+            }
             let (x, y) = point(lp);
             let i = hit(x, y);
             if HOVER.with(|v| v.replace(i)) != i {
@@ -361,6 +412,10 @@ unsafe extern "system" fn proc_(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
         WM_LBUTTONDOWN => {
             let (x, y) = point(lp);
             SetFocus(h);
+            if in_grip(h, x, y) {
+                resize_begin(h, calc_k(&cfg()), (s0(264), s0(392)));
+                return 0;
+            }
             if in_value(x, y) {
                 copy_value();
                 return 0;
@@ -373,6 +428,27 @@ unsafe extern "system" fn proc_(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
             }
             0
         }
+        WM_TIMER if wp == TIMER_RESIZE => {
+            match resize_tick(h) {
+                Some((k, false)) => live_size(k),
+                Some((k, true)) => set_size((k * 100.0).round() as u32),
+                None => {}
+            }
+            0
+        }
+        WM_LBUTTONUP if resize_factor(h).is_some() => {
+            if let Some(k) = resize_end(h) {
+                set_size((k * 100.0).round() as u32);
+            }
+            0
+        }
+        WM_MOUSEWHEEL => match wheel_size(wp, cfg().calc_size) {
+            Some(pct) => {
+                set_size(pct);
+                0
+            }
+            None => DefWindowProcW(h, msg, wp, lp),
+        },
         WM_LBUTTONUP => {
             let d = DOWN.with(|d| d.replace(-1));
             ReleaseCapture();
@@ -422,6 +498,7 @@ unsafe extern "system" fn proc_(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
             let mut r: RECT = std::mem::zeroed();
             GetWindowRect(h, &mut r);
             commit(|c| c.calc_pos = (r.left, r.top));
+            crate::widget_moved();
             0
         }
         WM_NCRBUTTONUP | WM_RBUTTONUP => {

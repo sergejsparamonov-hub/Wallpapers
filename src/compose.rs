@@ -121,21 +121,26 @@ pub fn render(pics: &[DynamicImage], mons: &[Mon], layout: Layout, mode: usize) 
 }
 
 /// Darkens `r` (and a soft fading border of `margin` px around it). strength 0..1.
+/// The fade is long and smooth, and a tiny dither hides 8-bit steps (no rings or "moire" after JPEG).
 pub fn dim(canvas: &mut RgbImage, r: Rect, margin: i32, strength: f32) {
     let (cw, ch) = (canvas.width() as i32, canvas.height() as i32);
+    let m = margin.max(1) as f32;
     for y in (r.y - margin).max(0)..(r.y + r.h + margin).min(ch) {
         for x in (r.x - margin).max(0)..(r.x + r.w + margin).min(cw) {
             let dx = (r.x - x).max(x - (r.x + r.w - 1)).max(0) as f32;
             let dy = (r.y - y).max(y - (r.y + r.h - 1)).max(0) as f32;
             let d = (dx * dx + dy * dy).sqrt();
-            if d > margin as f32 {
+            if d >= m {
                 continue;
             }
-            let t = 1.0 - d / margin.max(1) as f32;
-            let k = 1.0 - strength * t * t * (3.0 - 2.0 * t);
+            // gaussian-like fall-off: full inside, ~0 at the margin
+            let t = d / m;
+            let k = 1.0 - strength * (-4.5 * t * t).exp() * (1.0 - t);
+            // ordered dither (-0.5..0.5) so the gradient has no visible bands
+            let dither = (((x * 7 + y * 13) & 15) as f32 / 15.0) - 0.5;
             let p = canvas.get_pixel_mut(x as u32, y as u32);
             for c in p.0.iter_mut() {
-                *c = (*c as f32 * k) as u8;
+                *c = (*c as f32 * k + dither).round().clamp(0.0, 255.0) as u8;
             }
         }
     }
@@ -204,7 +209,7 @@ mod tests {
     fn dim_and_panel() {
         let mut c = RgbImage::from_pixel(100, 100, Rgb([200, 200, 200]));
         dim(&mut c, Rect { x: 40, y: 40, w: 20, h: 20 }, 10, 0.5);
-        assert_eq!(c.get_pixel(50, 50).0[0], 100);
+        assert!((99..=101).contains(&c.get_pixel(50, 50).0[0]));
         assert_eq!(c.get_pixel(5, 5).0[0], 200);
         let v = c.get_pixel(35, 50).0[0];
         assert!(v > 100 && v < 200);

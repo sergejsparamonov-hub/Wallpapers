@@ -2,7 +2,7 @@
 
 use crate::compose::{self, Layout, Mon, Rect};
 use crate::config::Settings;
-use crate::ui::{s, w};
+use crate::ui::{s, s0, w, widget_scale};
 use crate::weather::Weather;
 use crate::widgets;
 use image::DynamicImage;
@@ -68,12 +68,28 @@ fn work_area() -> RECT {
 /// Screen rectangles of the weather widget and the calculator (saved place or top-right corner).
 pub fn widget_rects(c: &Settings) -> (Rect, Rect) {
     let (pw, ph) = widgets::panel_size(c);
-    let (cw, ch) = crate::calc_widget::size();
+    let (cw, ch) = crate::calc_widget::size(c);
     let wa = work_area();
-    let wx = if c.weather_pos.0 == i32::MIN { (wa.right - pw - s(32), wa.top + s(32)) } else { c.weather_pos };
-    let weather = Rect { x: wx.0, y: wx.1, w: pw, h: ph };
-    let cx = if c.calc_pos.0 == i32::MIN { (wa.right - cw - s(32), weather.y + ph + s(16)) } else { c.calc_pos };
-    (weather, Rect { x: cx.0, y: cx.1, w: cw, h: ch })
+    let wx = if c.weather_pos.0 == i32::MIN { (wa.right - pw - s0(32), wa.top + s0(32)) } else { c.weather_pos };
+    let weather = keep_on_screen(Rect { x: wx.0, y: wx.1, w: pw, h: ph });
+    let cx = if c.calc_pos.0 == i32::MIN { (wa.right - cw - s0(32), weather.y + ph + s0(16)) } else { c.calc_pos };
+    (weather, keep_on_screen(Rect { x: cx.0, y: cx.1, w: cw, h: ch }))
+}
+
+/// A widget that got bigger must not go past the right or bottom edge of the work area of its monitor.
+fn keep_on_screen(r: Rect) -> Rect {
+    let wa = unsafe {
+        let mon = MonitorFromRect(&RECT { left: r.x, top: r.y, right: r.x + r.w, bottom: r.y + r.h }, MONITOR_DEFAULTTONEAREST);
+        let mut mi: MONITORINFO = std::mem::zeroed();
+        mi.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+        if mon.is_null() || GetMonitorInfoW(mon, &mut mi) == 0 {
+            return r;
+        }
+        mi.rcWork
+    };
+    let x = r.x.min(wa.right - r.w).max(wa.left.min(r.x));
+    let y = r.y.min(wa.bottom - r.h).max(wa.top.min(r.y));
+    Rect { x, y, ..r }
 }
 
 /// The weather panel as BGRA pixels (drawn with the same code as the widget).
@@ -93,6 +109,7 @@ pub fn weather_pixels(c: &Settings, wd: Option<&Weather>) -> (u32, u32, Vec<u8>)
         let mut bits: *mut std::ffi::c_void = null_mut();
         let bmp = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, &mut bits, null_mut(), 0);
         let old = SelectObject(dc, bmp);
+        let _g = widget_scale(widgets::weather_k(c));
         widgets::paint_weather(dc, pw, ph, c, wd);
         GdiFlush();
         let n = (pw * ph * 4) as usize;
@@ -114,17 +131,17 @@ pub fn build_image(pics: &[DynamicImage], c: &Settings, wd: Option<&Weather>, ou
     let weather_shown = c.weather_on;
     if c.dim {
         if weather_shown {
-            compose::dim(&mut canvas, to_canvas(wr), s(56), 0.42);
+            compose::dim(&mut canvas, to_canvas(wr), s0(64), 0.35);
         }
         if c.calc_on {
-            compose::dim(&mut canvas, to_canvas(cr), s(56), 0.42);
+            compose::dim(&mut canvas, to_canvas(cr), s0(64), 0.35);
         }
     }
     if c.weather_on && c.weather_on_picture {
         let (pw, ph, px) = weather_pixels(c, wd);
         let r = to_canvas(wr);
         let alpha = (100 - c.weather_transp.min(80)) as f32 / 100.0;
-        compose::blend_panel(&mut canvas, &px, pw, ph, r.x, r.y, alpha, s(14) as u32);
+        compose::blend_panel(&mut canvas, &px, pw, ph, r.x, r.y, alpha, (s(14) as f32 * widgets::weather_k(c)).round() as u32);
     }
     if let Some(d) = out.parent() {
         std::fs::create_dir_all(d).map_err(|e| e.to_string())?;

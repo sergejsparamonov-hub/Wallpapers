@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.1 — 2026-12-11 — smaller widgets, resizable
+- Widgets are 2 times smaller by default (size 50 %). Old settings files without a size get 50 % too.
+- Widgets can be resized: drag the bottom-right corner (small lines show it), Ctrl + mouse wheel over the widget
+  (10 % steps), or the new "Size" sliders in Settings → Weather / Calculator (30–200 %). Fonts never get smaller than
+  9 px, so the text stays readable.
+- "Easier reading" (darkening the picture under the widgets) is smoother now: no dark rings or stripes
+  ("moiré") around the widget. It is off by default; turn it on in Settings → Weather.
+- Moving or resizing a widget now redraws the wallpaper at once.
+
 ## 0.1.0 — 2026-12-11 — first full build
 - Installer `Wallpapers-Setup-0.1.0.exe` for the current user (no admin): EN/LV/RU/UA, Start Menu group
   (Wallpapers, Wallpapers Settings, Uninstall), "Start with Windows", optional desktop shortcut, entry in Apps & Features.

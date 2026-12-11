@@ -115,10 +115,13 @@ pub struct Settings {
     pub days: u32,
     pub weather_on_picture: bool,
     pub weather_transp: u32,
+    /// widget size in % of the normal size (30..200)
+    pub weather_size: u32,
     pub dim: bool,
     pub click_through: bool,
     pub calc_on: bool,
     pub calc_transp: u32,
+    pub calc_size: u32,
     pub calc_last: String,
     pub hotkeys: [Hotkey; 4],
     pub update_mode: usize,
@@ -170,10 +173,12 @@ impl Default for Settings {
             days: 5,
             weather_on_picture: false,
             weather_transp: 15,
-            dim: true,
+            weather_size: 50,
+            dim: false,
             click_through: false,
             calc_on: true,
             calc_transp: 10,
+            calc_size: 50,
             calc_last: String::new(),
             hotkeys: [
                 Hotkey { on: true, mods: 6, vk: b'N' },
@@ -286,6 +291,7 @@ impl Settings {
             ("Days".into(), self.days.to_string()),
             ("Where".into(), if self.weather_on_picture { "picture" } else { "widget" }.into()),
             ("Transparency".into(), self.weather_transp.to_string()),
+            ("Size".into(), self.weather_size.to_string()),
             ("DimUnder".into(), b(self.dim).into()),
             ("ClickThrough".into(), b(self.click_through).into()),
             ("Position".into(), format!("{},{}", self.weather_pos.0, self.weather_pos.1)),
@@ -293,6 +299,7 @@ impl Settings {
         sec("Calculator", vec![
             ("Show".into(), b(self.calc_on).into()),
             ("Transparency".into(), self.calc_transp.to_string()),
+            ("Size".into(), self.calc_size.to_string()),
             ("LastResult".into(), self.calc_last.clone()),
             ("Position".into(), format!("{},{}", self.calc_pos.0, self.calc_pos.1)),
         ]);
@@ -376,11 +383,13 @@ impl Settings {
             days: gu("weather.days", d.days).clamp(1, 5),
             weather_on_picture: g("weather.where") == Some("picture"),
             weather_transp: gu("weather.transparency", d.weather_transp).min(80),
+            weather_size: gu("weather.size", d.weather_size).clamp(30, 200),
             dim: gb("weather.dimunder", d.dim),
             click_through: gb("weather.clickthrough", d.click_through),
             weather_pos: gpos("weather.position"),
             calc_on: gb("calculator.show", d.calc_on),
             calc_transp: gu("calculator.transparency", d.calc_transp).min(80),
+            calc_size: gu("calculator.size", d.calc_size).clamp(30, 200),
             calc_last: gs("calculator.lastresult", ""),
             calc_pos: gpos("calculator.position"),
             update_mode: pick("updates.mode", &["ask", "auto", "off"], 0),
@@ -477,10 +486,11 @@ mod tests {
 
     #[test]
     fn bad_ini_gives_defaults() {
-        let s = Settings::from_ini("garbage\n[General]\nIntervalMinutes=abc\n[Weather]\nDays=99\nTransparency=300\nLat=x");
+        let s = Settings::from_ini("garbage\n[General]\nIntervalMinutes=abc\n[Weather]\nDays=99\nTransparency=300\nSize=999\nLat=x");
         assert_eq!(s.interval, Settings::default().interval);
         assert_eq!(s.days, 5);
         assert_eq!(s.weather_transp, 80);
+        assert_eq!(s.weather_size, 200);
         assert_eq!(s.lat, Settings::default().lat);
     }
 

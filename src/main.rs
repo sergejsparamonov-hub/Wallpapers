@@ -205,6 +205,14 @@ mod app {
         }
     }
 
+    /// A widget was moved or resized with the mouse: draw the wallpaper again and update Settings.
+    pub fn widget_moved() {
+        recompose();
+        if settings::is_open() {
+            unsafe { settings::refresh() };
+        }
+    }
+
     pub fn refresh_weather() {
         let c = cfg();
         if c.weather_on {

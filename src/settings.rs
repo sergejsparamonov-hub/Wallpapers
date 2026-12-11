@@ -6,6 +6,7 @@ use crate::i18n::{t, Lang};
 use crate::ui::*;
 use crate::weather::Place;
 use crate::{apply_live, cfg, preview, register_hotkeys, set_cfg};
+use crate::widgets::{MAX_SIZE, MIN_SIZE};
 use std::cell::{Cell, RefCell};
 use std::ptr::{null, null_mut};
 use windows_sys::Win32::Foundation::*;
@@ -82,9 +83,13 @@ const ID_W_TR: i32 = 1510;
 const ID_W_TR_PCT: i32 = 1511;
 const ID_DIM: i32 = 1512;
 const ID_CLICK: i32 = 1513;
+const ID_W_SIZE: i32 = 1514;
+const ID_W_SIZE_PCT: i32 = 1515;
 const ID_C_ON: i32 = 1600;
 const ID_C_TR: i32 = 1601;
 const ID_C_TR_PCT: i32 = 1602;
+const ID_C_SIZE: i32 = 1603;
+const ID_C_SIZE_PCT: i32 = 1604;
 const ID_HK_ON: i32 = 1700;
 const ID_HK: i32 = 1710;
 const ID_UPD: i32 = 1800;
@@ -212,8 +217,12 @@ unsafe fn button(id: i32, txt: &str, x: i32, y: i32, w_: i32, page: usize) -> HW
 }
 
 unsafe fn trackbar(id: i32, x: i32, y: i32, w_: i32, max: u32, pos: u32, page: usize) -> HWND {
+    trackbar_from(id, x, y, w_, 0, max, pos, page)
+}
+
+unsafe fn trackbar_from(id: i32, x: i32, y: i32, w_: i32, min: u32, max: u32, pos: u32, page: usize) -> HWND {
     let h = add("msctls_trackbar32", "", TBS_NOTICKS as u32 | WS_TABSTOP, 0, x, y, w_, 24, id, page);
-    SendMessageW(h, TBM_SETRANGEMIN, 0, 0);
+    SendMessageW(h, TBM_SETRANGEMIN, 0, min as isize);
     SendMessageW(h, TBM_SETRANGEMAX, 0, max as isize);
     SendMessageW(h, TBM_SETPOS, 1, pos as isize);
     h
@@ -390,6 +399,10 @@ unsafe fn build() {
     add("STATIC", "", SS_LEFT, 0, 480, 270 + dy, 60, 20, ID_W_TR_PCT, p);
     check(ID_DIM, t("chk_dim"), 0, 306 + dy, PAGE_W, c.dim, p);
     check(ID_CLICK, t("chk_click_through"), 0, 336 + dy, PAGE_W, c.click_through, p);
+    label(t("lbl_size"), 0, 372 + dy, 160, p);
+    trackbar_from(ID_W_SIZE, 170, 368 + dy, 300, MIN_SIZE, MAX_SIZE, c.weather_size, p);
+    add("STATIC", "", SS_LEFT, 0, 480, 372 + dy, 60, 20, ID_W_SIZE_PCT, p);
+    note(t("size_note"), 0, 400 + dy, PAGE_W, 20, p);
 
     // 5 Calculator
     let p = 5;
@@ -397,10 +410,14 @@ unsafe fn build() {
     label(t("lbl_transparency"), 0, 40, 160, p);
     trackbar(ID_C_TR, 170, 36, 300, 80, c.calc_transp, p);
     add("STATIC", "", SS_LEFT, 0, 480, 40, 60, 20, ID_C_TR_PCT, p);
-    label(t("lbl_last_result"), 0, 80, 260, p);
+    label(t("lbl_size"), 0, 80, 160, p);
+    trackbar_from(ID_C_SIZE, 170, 76, 300, MIN_SIZE, MAX_SIZE, c.calc_size, p);
+    add("STATIC", "", SS_LEFT, 0, 480, 80, 60, 20, ID_C_SIZE_PCT, p);
+    note(t("size_note"), 0, 110, PAGE_W, 20, p);
+    label(t("lbl_last_result"), 0, 146, 260, p);
     let last = if c.calc_last.is_empty() { "—".to_string() } else { c.calc_last.clone() };
-    add("STATIC", &last, SS_LEFT, 0, 270, 83, PAGE_W - 270, 20, ID_VALUE, p);
-    note(t("calc_note"), 0, 120, PAGE_W, 64, p);
+    add("STATIC", &last, SS_LEFT, 0, 270, 149, PAGE_W - 270, 20, ID_VALUE, p);
+    note(t("calc_note"), 0, 186, PAGE_W, 64, p);
 
     // 6 Hotkeys
     let p = 6;
@@ -484,6 +501,8 @@ unsafe fn update_values() {
     }
     set_text(item(ID_W_TR_PCT), &format!("{} %", tbpos(ID_W_TR)));
     set_text(item(ID_C_TR_PCT), &format!("{} %", tbpos(ID_C_TR)));
+    set_text(item(ID_W_SIZE_PCT), &format!("{} %", tbpos(ID_W_SIZE)));
+    set_text(item(ID_C_SIZE_PCT), &format!("{} %", tbpos(ID_C_SIZE)));
 }
 
 /// Reads every control into a Settings value.
@@ -524,10 +543,12 @@ unsafe fn collect() -> Settings {
     c.days = cursel(ID_DAYS) as u32 + 1;
     c.weather_on_picture = cursel(ID_PLACE) == 1;
     c.weather_transp = tbpos(ID_W_TR);
+    c.weather_size = tbpos(ID_W_SIZE).clamp(MIN_SIZE, MAX_SIZE);
     c.dim = checked(ID_DIM);
     c.click_through = checked(ID_CLICK);
     c.calc_on = checked(ID_C_ON);
     c.calc_transp = tbpos(ID_C_TR);
+    c.calc_size = tbpos(ID_C_SIZE).clamp(MIN_SIZE, MAX_SIZE);
     for i in 0..HOTKEYS.len() {
         let v = SendMessageW(item(ID_HK + i as i32), HKM_GETHOTKEY, 0, 0) as usize;
         let (vk, mods) = ((v & 0xff) as u8, ((v >> 8) & 0x07) as u8);
@@ -556,6 +577,7 @@ unsafe fn on_change() {
 /// Settings that change how the wallpaper image looks.
 fn look(c: &Settings) -> impl PartialEq {
     ((c.fit, c.monitors_on, c.monitors_span, c.weather_on, c.weather_on_picture, c.dim, c.calc_on, c.weather_transp),
+     (c.weather_size, c.calc_size),
      (c.dark, c.lang, c.fahrenheit, c.daynight, c.days, c.weather_pos, c.calc_pos))
 }
 
@@ -758,7 +780,7 @@ unsafe extern "system" fn proc_(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
             let col = match id {
                 ID_NOTE => NOTE,
                 ID_WARN => rgb(196, 43, 28),
-                ID_VALUE | ID_LASTCHECK | ID_W_TR_PCT | ID_C_TR_PCT | ID_PLACE_NOW | ID_UPD_MSG | ID_STATS => ACCENT,
+                ID_VALUE | ID_LASTCHECK | ID_W_TR_PCT | ID_C_TR_PCT | ID_W_SIZE_PCT | ID_C_SIZE_PCT | ID_PLACE_NOW | ID_UPD_MSG | ID_STATS => ACCENT,
                 x if (ID_CAT_PCT..ID_CAT_PCT + 20).contains(&x) => ACCENT,
                 _ => TEXT,
             };

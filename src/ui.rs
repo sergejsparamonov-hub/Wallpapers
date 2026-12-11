@@ -1,6 +1,6 @@
 //! Small Win32 + GDI helpers: wide strings, DPI scale, fonts, colours, simple shapes.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::ptr::{null, null_mut};
 use windows_sys::Win32::Foundation::*;
@@ -29,6 +29,8 @@ pub fn scale() -> f32 {
 }
 
 thread_local! {
+    /// Size factor of the widget being painted / handled on this thread (1.0 = normal size).
+    static K: Cell<f32> = const { Cell::new(1.0) };
     static FONTS: RefCell<HashMap<(i32, i32), HFONT>> = RefCell::new(HashMap::new());
     static BRUSHES: RefCell<HashMap<COLORREF, HBRUSH>> = RefCell::new(HashMap::new());
 }
@@ -42,18 +44,39 @@ pub fn init_scale() {
     }
 }
 
-/// Pixels at 96 DPI → real pixels.
+/// Pixels at 96 DPI → real pixels (times the widget size factor while a `widget_scale` guard is alive).
 pub fn s(v: i32) -> i32 {
+    (v as f32 * scale() * K.with(|k| k.get())).round() as i32
+}
+
+/// Pixels at 96 DPI → real pixels, without the widget size factor.
+pub fn s0(v: i32) -> i32 {
     (v as f32 * scale()).round() as i32
 }
 
-/// "Segoe UI" font, `px` pixels high at 96 DPI; cached.
+/// Restores the previous widget size factor when dropped.
+pub struct ScaleGuard(f32);
+
+impl Drop for ScaleGuard {
+    fn drop(&mut self) {
+        K.with(|k| k.set(self.0));
+    }
+}
+
+/// Uses size factor `k` for `s()` and `font()` on this thread until the guard is dropped.
+pub fn widget_scale(k: f32) -> ScaleGuard {
+    ScaleGuard(K.with(|c| c.replace(k)))
+}
+
+/// "Segoe UI" font, `px` pixels high at 96 DPI (times the widget size factor, but small widgets
+/// never get text below 9 px); cached by the real height.
 pub fn font(px: i32, weight: i32) -> HFONT {
+    let h = s(px).max(s0(px).min(s0(9))).max(1);
     FONTS.with(|f| {
-        *f.borrow_mut().entry((px, weight)).or_insert_with(|| unsafe {
+        *f.borrow_mut().entry((h, weight)).or_insert_with(|| unsafe {
             let face = w("Segoe UI");
             CreateFontW(
-                -s(px), 0, 0, 0, weight, 0, 0, 0,
+                -h, 0, 0, 0, weight, 0, 0, 0,
                 DEFAULT_CHARSET as u32, OUT_DEFAULT_PRECIS as u32, CLIP_DEFAULT_PRECIS as u32,
                 CLEARTYPE_QUALITY as u32, (DEFAULT_PITCH as u32) | (FF_SWISS as u32), face.as_ptr(),
             )

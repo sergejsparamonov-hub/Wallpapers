@@ -1,1 +1,1 @@
-9efbbd81f8aef7eb660216da2bfaeb7aa229468f49fe4f8b555ef3301c259ff5  Wallpapers-Setup-0.1.0.exe
+c634a94b1e40ddd775ab413c605df8ce3b8e1411effc494e6279535757782a92  Wallpapers-Setup-0.1.1.exe

@@ -11,12 +11,17 @@ use std::cell::{Cell, RefCell};
 use std::ptr::{null, null_mut};
 use windows_sys::Win32::Foundation::*;
 use windows_sys::Win32::Graphics::Gdi::*;
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, ReleaseCapture, SetCapture, VK_LBUTTON, VK_RBUTTON};
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 const WEATHER_CLASS: &str = "WallpapersWeather";
 
 thread_local! {
     pub static WEATHER: Cell<HWND> = const { Cell::new(null_mut()) };
+    /// size factor while the corner is dragged
+    static LIVE_K: Cell<Option<f32>> = const { Cell::new(None) };
+    /// resize in progress: (window, cursor at start, size factor at start, size at factor 1)
+    static RESIZE: Cell<Option<(HWND, POINT, f32, (i32, i32))>> = const { Cell::new(None) };
     static DATA: RefCell<Option<Weather>> = const { RefCell::new(None) };
 }
 
@@ -155,8 +160,15 @@ pub unsafe fn icon(dc: HDC, k: Sky, cx: i32, cy: i32, size: i32, th: &Theme) {
 
 // ---------------------------------------------------------------- weather panel (widget and "drawn on wallpaper")
 
-pub fn panel_size(_c: &Settings) -> (i32, i32) {
+/// Size of the weather panel in real pixels (DPI and the widget size setting).
+pub fn panel_size(c: &Settings) -> (i32, i32) {
+    let _g = widget_scale(weather_k(c));
     (s(392), s(214))
+}
+
+/// Size factor of the weather widget (while the user drags its corner: the live value).
+pub fn weather_k(c: &Settings) -> f32 {
+    LIVE_K.with(|l| l.get()).unwrap_or(c.weather_size as f32 / 100.0)
 }
 
 /// Paints the weather panel. `wd` = None → "no data yet" (dashes).
@@ -216,6 +228,114 @@ pub unsafe fn paint_weather(dc: HDC, w: i32, h: i32, c: &Settings, wd: Option<&W
     }
 }
 
+// ---------------------------------------------------------------- resizing (shared by both widgets)
+
+pub const MIN_SIZE: u32 = 30;
+pub const MAX_SIZE: u32 = 200;
+
+fn client_point(h: HWND, lp: LPARAM) -> POINT {
+    let mut p = POINT { x: (lp & 0xffff) as i16 as i32, y: ((lp >> 16) & 0xffff) as i16 as i32 };
+    unsafe { ScreenToClient(h, &mut p) };
+    p
+}
+
+/// Is the client point in the resize grip (bottom-right corner)?
+pub unsafe fn in_grip(h: HWND, x: i32, y: i32) -> bool {
+    let mut r: RECT = std::mem::zeroed();
+    GetClientRect(h, &mut r);
+    let g = s0(14);
+    x >= r.right - g && y >= r.bottom - g
+}
+
+/// WM_NCHITTEST helper: the grip is "client" (we resize ourselves), the rest drags the window.
+pub unsafe fn grip_hittest(h: HWND, lp: LPARAM) -> bool {
+    let p = client_point(h, lp);
+    in_grip(h, p.x, p.y)
+}
+
+/// WM_SETCURSOR helper: diagonal arrows over the grip.
+pub unsafe fn grip_cursor(h: HWND) -> bool {
+    let mut p = POINT { x: 0, y: 0 };
+    GetCursorPos(&mut p);
+    ScreenToClient(h, &mut p);
+    if in_grip(h, p.x, p.y) || RESIZE.with(|r| r.get()).is_some() {
+        SetCursor(LoadCursorW(null_mut(), IDC_SIZENWSE));
+        return true;
+    }
+    false
+}
+
+/// Small diagonal lines in the corner, so the grip can be found.
+pub unsafe fn paint_grip(dc: HDC, w: i32, h: i32, col: COLORREF) {
+    let g = s0(4);
+    for i in 1..=3 {
+        let d = i * g;
+        line(dc, w - d - s0(3), h - s0(3), w - s0(3), h - d - s0(3), 1, col);
+    }
+}
+
+/// Timer that follows the mouse while resizing (the mouse capture alone is not enough: some systems drop it
+/// when the window changes size, then the button-up never comes).
+pub const TIMER_RESIZE: usize = 77;
+
+/// Starts a resize (mouse button down on the grip). `k` = current size factor, `base` = size at factor 1.
+pub unsafe fn resize_begin(h: HWND, k: f32, base: (i32, i32)) {
+    let mut p = POINT { x: 0, y: 0 };
+    GetCursorPos(&mut p);
+    RESIZE.with(|r| r.set(Some((h, p, k, base))));
+    SetCapture(h);
+    SetTimer(h, TIMER_RESIZE, 30, None);
+}
+
+/// What the resize timer found: the new factor and whether the button was released (resize finished).
+pub unsafe fn resize_tick(h: HWND) -> Option<(f32, bool)> {
+    let Some(k) = resize_factor(h) else {
+        KillTimer(h, TIMER_RESIZE);
+        return None;
+    };
+    let btn = if GetSystemMetrics(SM_SWAPBUTTON) != 0 { VK_RBUTTON } else { VK_LBUTTON };
+    if GetAsyncKeyState(btn as i32) < 0 {
+        return Some((k, false));
+    }
+    resize_end(h).map(|k| (k, true))
+}
+
+/// New size factor while resizing `h` (None when no resize is going on), in 5 % steps.
+pub unsafe fn resize_factor(h: HWND) -> Option<f32> {
+    let (rh, p0, k0, (bw, bh)) = RESIZE.with(|r| r.get())?;
+    if rh != h {
+        return None;
+    }
+    let mut p = POINT { x: 0, y: 0 };
+    GetCursorPos(&mut p);
+    // the corner follows the mouse to the right or down (whichever moved more; the widget keeps its shape)
+    let (dx, dy) = ((p.x - p0.x) as f32, (p.y - p0.y) as f32 * bw as f32 / bh as f32);
+    let d = if dx.abs() >= dy.abs() { dx } else { dy };
+    let k = ((bw as f32 * k0 + d) / bw as f32).clamp(MIN_SIZE as f32 / 100.0, MAX_SIZE as f32 / 100.0);
+    Some((k * 20.0).round() / 20.0)
+}
+
+/// Ends the resize; returns the final factor.
+pub unsafe fn resize_end(h: HWND) -> Option<f32> {
+    let k = resize_factor(h);
+    if k.is_some() {
+        RESIZE.with(|r| r.set(None));
+        KillTimer(h, TIMER_RESIZE);
+        ReleaseCapture();
+    }
+    k
+}
+
+/// Ctrl + mouse wheel: new size in % (None when Ctrl is not held).
+pub fn wheel_size(wp: WPARAM, pct: u32) -> Option<u32> {
+    if wp & 0x0008 == 0 {
+        return None; // MK_CONTROL
+    }
+    let delta = ((wp >> 16) & 0xffff) as i16;
+    let step: i32 = if delta > 0 { 10 } else { -10 };
+    Some((pct as i32 + step).clamp(MIN_SIZE as i32, MAX_SIZE as i32) as u32)
+}
+
 // ---------------------------------------------------------------- window
 
 pub unsafe fn create() {
@@ -236,8 +356,12 @@ pub unsafe fn apply() {
         return;
     }
     let (wr, _) = crate::wallpaper::widget_rects(&c);
+    let radius = {
+        let _g = widget_scale(weather_k(&c));
+        s(28)
+    };
     SetWindowPos(hw, HWND_BOTTOM, wr.x, wr.y, wr.w, wr.h, SWP_NOACTIVATE);
-    SetWindowRgn(hw, CreateRoundRectRgn(0, 0, wr.w + 1, wr.h + 1, s(28), s(28)), 1);
+    SetWindowRgn(hw, CreateRoundRectRgn(0, 0, wr.w + 1, wr.h + 1, radius, radius), 1);
     SetLayeredWindowAttributes(hw, 0, alpha_of(c.weather_transp), LWA_ALPHA);
     let ex = GetWindowLongW(hw, GWL_EXSTYLE) as u32;
     let ex = if c.click_through { ex | WS_EX_TRANSPARENT } else { ex & !WS_EX_TRANSPARENT };
@@ -252,28 +376,87 @@ unsafe fn save_pos(h: HWND) {
     commit(|c| c.weather_pos = (r.left, r.top));
 }
 
+/// Size while the corner is dragged (not saved yet).
+unsafe fn live_size(k: f32) {
+    if LIVE_K.with(|l| l.replace(Some(k))) != Some(k) {
+        apply();
+        crate::calc_widget::apply(); // in its default place the calculator is just below the weather
+    }
+}
+
+/// New size from the mouse (corner or Ctrl + wheel): save it and show it everywhere.
+unsafe fn set_size(pct: u32) {
+    LIVE_K.with(|l| l.set(None));
+    commit(|c| c.weather_size = pct);
+    apply();
+    crate::calc_widget::apply();
+    crate::widget_moved();
+}
+
 unsafe extern "system" fn weather_proc(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match msg {
-        WM_NCHITTEST => HTCAPTION as LRESULT,
+        WM_NCHITTEST => {
+            if grip_hittest(h, lp) { HTCLIENT as LRESULT } else { HTCAPTION as LRESULT }
+        }
+        WM_SETCURSOR if grip_cursor(h) => 1,
         WM_ERASEBKGND => 1,
         WM_WINDOWPOSCHANGING => {
             keep_bottom(lp);
             0
         }
         WM_PAINT => {
+            let c = cfg();
+            let _g = widget_scale(weather_k(&c));
             let mut ps: PAINTSTRUCT = std::mem::zeroed();
             let dc = BeginPaint(h, &mut ps);
             let mut r: RECT = std::mem::zeroed();
             GetClientRect(h, &mut r);
             let buf = Buffer::new(dc, r.right, r.bottom);
             let d = data();
-            paint_weather(buf.dc, r.right, r.bottom, &cfg(), d.as_ref());
+            paint_weather(buf.dc, r.right, r.bottom, &c, d.as_ref());
+            paint_grip(buf.dc, r.right, r.bottom, theme(&c).line);
             buf.blit(dc, 0, 0);
             EndPaint(h, &ps);
             0
         }
+        WM_LBUTTONDOWN => {
+            // only the grip is "client", so this is the start of a resize
+            resize_begin(h, weather_k(&cfg()), (s0(392), s0(214)));
+            0
+        }
+        WM_MOUSEMOVE => {
+            if let Some(k) = resize_factor(h) {
+                live_size(k);
+            }
+            0
+        }
+        WM_TIMER if wp == TIMER_RESIZE => {
+            match resize_tick(h) {
+                Some((k, false)) => live_size(k),
+                Some((k, true)) => set_size((k * 100.0).round() as u32),
+                None => {}
+            }
+            0
+        }
+        WM_LBUTTONUP => {
+            if let Some(k) = resize_end(h) {
+                set_size((k * 100.0).round() as u32);
+            }
+            0
+        }
+        WM_MOUSEWHEEL => {
+            match wheel_size(wp, cfg().weather_size) {
+                Some(pct) => {
+                    set_size(pct);
+                    0
+                }
+                None => DefWindowProcW(h, msg, wp, lp),
+            }
+        }
         WM_EXITSIZEMOVE => {
             save_pos(h);
+            crate::calc_widget::apply();
+            crate::widget_moved();
             0
         }
         WM_NCRBUTTONUP | WM_RBUTTONUP => {

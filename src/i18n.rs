@@ -200,6 +200,11 @@ pub static TABLE: &[(&str, [&str; 4])] = &[
     ("place_widget", ["Widget on the desktop", "Logrīks uz darbvirsmas", "Виджет на рабочем столе", "Віджет на робочому столі"]),
     ("place_picture", ["Drawn on the wallpaper", "Uzzīmēts uz fona attēla", "Нарисовано на обоях", "Намальовано на шпалерах"]),
     ("lbl_transparency", ["Transparency:", "Caurspīdīgums:", "Прозрачность:", "Прозорість:"]),
+    ("lbl_size", ["Size:", "Izmērs:", "Размер:", "Розмір:"]),
+    ("size_note", ["Or drag the bottom-right corner of the widget, or Ctrl + mouse wheel over it.",
+                   "Vai velciet logrīka apakšējo labo stūri, vai Ctrl + peles ritenis virs tā.",
+                   "Или тяните правый нижний угол виджета, или Ctrl + колесо мыши над ним.",
+                   "Або тягніть правий нижній кут віджета, або Ctrl + коліщатко миші над ним."]),
     ("chk_dim", ["Easier reading: darken the picture under the widgets", "Vieglāka lasīšana: aptumšot attēlu zem logrīkiem", "Удобное чтение: затемнять картинку под виджетами", "Зручне читання: затемнювати зображення під віджетами"]),
     ("chk_click_through", ["Click-through (the mouse goes through the widget)", "Caurklikšķis (pele iet cauri logrīkam)", "Сквозной клик (мышь проходит сквозь виджет)", "Наскрізний клік (миша проходить крізь віджет)"]),
     // calculator

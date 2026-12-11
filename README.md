@@ -6,7 +6,7 @@ Windows-like calculator on the desktop. 4 languages: English, Latvian, Russian, 
 How to use: [docs/USER-GUIDE.md](docs/USER-GUIDE.md) · Plan and design: [docs/PLAN.md](docs/PLAN.md) · Changes: [CHANGELOG.md](CHANGELOG.md)
 
 ## Download
-**[Wallpapers-Setup-0.1.0.exe](download/Wallpapers-Setup-0.1.0.exe)**: Windows 10/11, 64-bit. It installs for the current
+**[Wallpapers-Setup-0.1.1.exe](download/Wallpapers-Setup-0.1.1.exe)**: Windows 10/11, 64-bit. It installs for the current
 user and needs no admin rights. The SHA-256 is in [download/SHA256SUMS.txt](download/SHA256SUMS.txt).
 The setup is not code-signed, so SmartScreen may say "unknown publisher". Click **More info → Run anyway**.
 
@@ -29,7 +29,7 @@ Uninstall asks before it deletes your settings and pictures.
 - Multi-monitor: the same picture on all monitors, a different picture on each, or one wide picture.
 
 **Weather**
-- Weather from Open-Meteo, as an Android-like widget or drawn on the wallpaper.
+- Weather from Open-Meteo, as an Android-like widget or drawn on the wallpaper. Widgets can be resized (corner, Ctrl + wheel).
 - Place search or automatic place, °C/°F, 1–5 days or day/night, transparency.
 
 **Calculator**
