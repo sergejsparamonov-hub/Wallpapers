@@ -15,8 +15,11 @@ BASE=${1:?usage: tools/release.sh <download-base-url>}
 KEY=${WALLPAPERS_KEY:-$HOME/.config/wallpapers/release-ed25519.pem}
 [ -r "$KEY" ] || { echo "no private key: $KEY" >&2; exit 1; }
 VERSION=$(sed -n 's/^version *= *"\(.*\)"/\1/p' Cargo.toml | head -1)
-SETUP="dist/Wallpapers-Setup-$VERSION.exe"
+# the setup that is already published (download/, same file as on GitHub) wins: a new build would have another SHA-256
+SETUP="download/Wallpapers-Setup-$VERSION.exe"
+[ -f "$SETUP" ] || SETUP="dist/Wallpapers-Setup-$VERSION.exe"
 [ -f "$SETUP" ] || ./build.sh
+echo "Setup: $SETUP  sha256 $(sha256sum "$SETUP" | cut -d' ' -f1)"
 OUT=dist/release
 rm -rf "$OUT"; mkdir -p "$OUT"
 cp "$SETUP" "$OUT/"
