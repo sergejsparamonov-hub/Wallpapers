@@ -45,10 +45,10 @@ API keys are stored encrypted for your Windows user.
 - Current wallpaper image, weather cache, log (`wallpapers.log`), downloaded updates: `%LOCALAPPDATA%\Wallpapers\`
 
 ## Updates
-When an update address is set, the app checks it once a day (and on **Check now**).
+The app checks the newest GitHub release once a day (and on **Check now**). Update address (Settings → Updates):
+`https://github.com/sergejsparamonov-hub/Wallpapers/releases/latest/download` (an empty field means this address).
 It accepts an update only when the signature of `latest.json` is valid and the setup file's SHA-256 matches. Then it runs the setup
 silently and starts again. Settings and pictures are kept.
-Until the GitHub release channel is set up, the Updates page says "The update channel is not set yet."
 
 ## Uninstall
 Settings → Apps → Installed apps → **Wallpapers → Uninstall** (or Start Menu → Uninstall Wallpapers).

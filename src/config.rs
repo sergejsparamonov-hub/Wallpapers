@@ -30,6 +30,9 @@ pub const CATEGORY_AI_EXTRA: [&str; NCAT] = [
     "celebration 2027, festive lights, snow, midnight", "over a city at night, colorful sky",
 ];
 
+/// Where updates come from: <this>/latest.json and latest.json.sig of the newest GitHub release.
+pub const DEFAULT_UPDATE_URL: &str = "https://github.com/sergejsparamonov-hub/Wallpapers/releases/latest/download";
+
 pub const SOURCES: [&str; 7] = ["src_bing", "src_wallhaven", "src_nasa", "src_unsplash", "src_pexels", "src_local", "src_ai"];
 pub const SRC_BING: usize = 0;
 pub const SRC_WALLHAVEN: usize = 1;
@@ -187,7 +190,7 @@ impl Default for Settings {
                 Hotkey { on: true, mods: 6, vk: b'L' },
             ],
             update_mode: 0,
-            update_url: String::new(),
+            update_url: DEFAULT_UPDATE_URL.into(),
             weather_pos: (i32::MIN, 0),
             calc_pos: (i32::MIN, 0),
             next_change: 0,
@@ -394,7 +397,8 @@ impl Settings {
             calc_last: gs("calculator.lastresult", ""),
             calc_pos: gpos("calculator.position"),
             update_mode: pick("updates.mode", &["ask", "auto", "off"], 0),
-            update_url: gs("updates.url", ""),
+            // empty (0.1.0 / early 0.1.1 settings) = the GitHub releases address
+            update_url: Some(gs("updates.url", "")).filter(|u| !u.trim().is_empty()).unwrap_or(d.update_url.clone()),
             next_change: gi("state.nextchange", 0),
             paused: gb("state.paused", false),
             current: gs("state.current", ""),
@@ -502,6 +506,7 @@ mod tests {
         assert!(!s.dim);
         assert_eq!(s.weather_size, 50);
         assert!(Settings::from_ini("[Weather]\nDarken=1").dim);
+        assert_eq!(Settings::from_ini("[Updates]\nUrl=").update_url, DEFAULT_UPDATE_URL);
     }
 
     #[test]
