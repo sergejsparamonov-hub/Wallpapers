@@ -8,12 +8,20 @@
 #
 # Notes: English from the CHANGELOG.md section "## <version>", other languages from
 # release-notes/<version>.<lv|ru|uk>.txt when the file exists (English is used otherwise).
-# The private key never leaves this host: ~/.config/wallpapers/release-ed25519.pem (not on the Drive!).
+# The private keys never leave their hosts: ~/.config/wallpapers/release-ed25519.pem (work, key 1) and
+# release-ed25519-home.pem (home, key 2). Never on the Drive or GitHub!
 set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")/.."
 BASE=${1:?usage: tools/release.sh <download-base-url>}
-KEY=${WALLPAPERS_KEY:-$HOME/.config/wallpapers/release-ed25519.pem}
-[ -r "$KEY" ] || { echo "no private key: $KEY" >&2; exit 1; }
+# key 1 (work host) or key 2 (home host, since 0.1.2); the app accepts both. 0.1.0 / 0.1.1 know only key 1.
+KEY=${WALLPAPERS_KEY:-}
+if [ -z "$KEY" ]; then
+    for k in "$HOME/.config/wallpapers/release-ed25519.pem" "$HOME/.config/wallpapers/release-ed25519-home.pem"; do
+        [ -r "$k" ] && { KEY=$k; break; }
+    done
+fi
+[ -r "${KEY:-}" ] || { echo "no private key in ~/.config/wallpapers/" >&2; exit 1; }
+echo "Signing key: $KEY"
 VERSION=$(sed -n 's/^version *= *"\(.*\)"/\1/p' Cargo.toml | head -1)
 # the setup that is already published (download/, same file as on GitHub) wins: a new build would have another SHA-256
 SETUP="download/Wallpapers-Setup-$VERSION.exe"

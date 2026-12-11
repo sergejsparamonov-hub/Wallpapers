@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.2 — 2026-12-11 — second update key
+- Updates can be signed with a second key, so new versions can be released from another computer.
+  An update is still installed only when its signature is valid and the setup's SHA-256 matches.
+
 ## 0.1.1 — 2026-12-11 — smaller widgets, resizable
 - Widgets are 2 times smaller by default (size 50 %). Old settings files without a size get 50 % too.
 - Widgets can be resized: drag the bottom-right corner (small lines show it), Ctrl + mouse wheel over the widget
