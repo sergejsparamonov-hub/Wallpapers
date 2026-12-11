@@ -292,7 +292,8 @@ impl Settings {
             ("Where".into(), if self.weather_on_picture { "picture" } else { "widget" }.into()),
             ("Transparency".into(), self.weather_transp.to_string()),
             ("Size".into(), self.weather_size.to_string()),
-            ("DimUnder".into(), b(self.dim).into()),
+            // new key in 0.1.1: the old "DimUnder" (on by default in 0.1.0) is ignored, so it is off after the update
+            ("Darken".into(), b(self.dim).into()),
             ("ClickThrough".into(), b(self.click_through).into()),
             ("Position".into(), format!("{},{}", self.weather_pos.0, self.weather_pos.1)),
         ]);
@@ -384,7 +385,7 @@ impl Settings {
             weather_on_picture: g("weather.where") == Some("picture"),
             weather_transp: gu("weather.transparency", d.weather_transp).min(80),
             weather_size: gu("weather.size", d.weather_size).clamp(30, 200),
-            dim: gb("weather.dimunder", d.dim),
+            dim: gb("weather.darken", d.dim),
             click_through: gb("weather.clickthrough", d.click_through),
             weather_pos: gpos("weather.position"),
             calc_on: gb("calculator.show", d.calc_on),
@@ -492,6 +493,15 @@ mod tests {
         assert_eq!(s.weather_transp, 80);
         assert_eq!(s.weather_size, 200);
         assert_eq!(s.lat, Settings::default().lat);
+    }
+
+    #[test]
+    fn old_darkening_setting_is_ignored() {
+        // 0.1.0 saved DimUnder=1 for everyone; after the update the darkening must be off
+        let s = Settings::from_ini("[Weather]\nDimUnder=1");
+        assert!(!s.dim);
+        assert_eq!(s.weather_size, 50);
+        assert!(Settings::from_ini("[Weather]\nDarken=1").dim);
     }
 
     #[test]

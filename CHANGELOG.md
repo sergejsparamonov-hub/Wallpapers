@@ -7,7 +7,9 @@
   9 px, so the text stays readable.
 - "Easier reading" (darkening the picture under the widgets) is smoother now: no dark rings or stripes
   ("moiré") around the widget. It is off by default; turn it on in Settings → Weather.
-- Moving or resizing a widget now redraws the wallpaper at once.
+- Moving or resizing a widget now redraws the wallpaper at once (before, the dark area stayed at the old place).
+- After the update from 0.1.0 "easier reading" is off too (new INI key `[Weather] Darken`; the old `DimUnder` is
+  ignored). Where the weather and calculator areas overlap, the picture is no longer darkened twice.
 
 ## 0.1.0 — 2026-12-11 — first full build
 - Installer `Wallpapers-Setup-0.1.0.exe` for the current user (no admin): EN/LV/RU/UA, Start Menu group

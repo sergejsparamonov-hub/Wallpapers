@@ -120,30 +120,47 @@ pub fn render(pics: &[DynamicImage], mons: &[Mon], layout: Layout, mode: usize) 
     (canvas, c)
 }
 
-/// Darkens `r` (and a soft fading border of `margin` px around it). strength 0..1.
-/// The fade is long and smooth, and a tiny dither hides 8-bit steps (no rings or "moire" after JPEG).
-pub fn dim(canvas: &mut RgbImage, r: Rect, margin: i32, strength: f32) {
+/// Darkens the rectangles (and a soft fading border of `margin` px around them). strength 0..1.
+/// Where two areas overlap, the darker one wins (no double-dark strip). The fade is long and smooth,
+/// and a tiny dither hides 8-bit steps (no rings or "moire" after JPEG).
+pub fn dim(canvas: &mut RgbImage, rects: &[Rect], margin: i32, strength: f32) {
     let (cw, ch) = (canvas.width() as i32, canvas.height() as i32);
     let m = margin.max(1) as f32;
-    for y in (r.y - margin).max(0)..(r.y + r.h + margin).min(ch) {
-        for x in (r.x - margin).max(0)..(r.x + r.w + margin).min(cw) {
-            let dx = (r.x - x).max(x - (r.x + r.w - 1)).max(0) as f32;
-            let dy = (r.y - y).max(y - (r.y + r.h - 1)).max(0) as f32;
-            let d = (dx * dx + dy * dy).sqrt();
-            if d >= m {
-                continue;
-            }
-            // gaussian-like fall-off: full inside, ~0 at the margin
-            let t = d / m;
-            let k = 1.0 - strength * (-4.5 * t * t).exp() * (1.0 - t);
-            // ordered dither (-0.5..0.5) so the gradient has no visible bands
-            let dither = (((x * 7 + y * 13) & 15) as f32 / 15.0) - 0.5;
-            let p = canvas.get_pixel_mut(x as u32, y as u32);
-            for c in p.0.iter_mut() {
-                *c = (*c as f32 * k + dither).round().clamp(0.0, 255.0) as u8;
+    for r in rects {
+        for y in (r.y - margin).max(0)..(r.y + r.h + margin).min(ch) {
+            for x in (r.x - margin).max(0)..(r.x + r.w + margin).min(cw) {
+                // this pixel is done by the first rectangle whose area contains it
+                let first = rects.iter().position(|q| near(q, x, y, margin)).unwrap_or(0);
+                if !std::ptr::eq(&rects[first], r) {
+                    continue;
+                }
+                // strongest darkening of all rectangles: gaussian-like fall-off, full inside, ~0 at the margin
+                let mut k = 1.0f32;
+                for q in rects {
+                    let dx = (q.x - x).max(x - (q.x + q.w - 1)).max(0) as f32;
+                    let dy = (q.y - y).max(y - (q.y + q.h - 1)).max(0) as f32;
+                    let d = (dx * dx + dy * dy).sqrt();
+                    if d < m {
+                        let t = d / m;
+                        k = k.min(1.0 - strength * (-4.5 * t * t).exp() * (1.0 - t));
+                    }
+                }
+                if k >= 1.0 {
+                    continue;
+                }
+                // ordered dither (-0.5..0.5) so the gradient has no visible bands
+                let dither = (((x * 7 + y * 13) & 15) as f32 / 15.0) - 0.5;
+                let p = canvas.get_pixel_mut(x as u32, y as u32);
+                for c in p.0.iter_mut() {
+                    *c = (*c as f32 * k + dither).round().clamp(0.0, 255.0) as u8;
+                }
             }
         }
     }
+}
+
+fn near(r: &Rect, x: i32, y: i32, margin: i32) -> bool {
+    x >= r.x - margin && x < r.x + r.w + margin && y >= r.y - margin && y < r.y + r.h + margin
 }
 
 /// Puts a BGRA panel (alpha ignored) on the canvas at (x, y) with transparency and rounded corners.
@@ -208,11 +225,17 @@ mod tests {
     #[test]
     fn dim_and_panel() {
         let mut c = RgbImage::from_pixel(100, 100, Rgb([200, 200, 200]));
-        dim(&mut c, Rect { x: 40, y: 40, w: 20, h: 20 }, 10, 0.5);
+        dim(&mut c, &[Rect { x: 40, y: 40, w: 20, h: 20 }], 10, 0.5);
         assert!((99..=101).contains(&c.get_pixel(50, 50).0[0]));
         assert_eq!(c.get_pixel(5, 5).0[0], 200);
         let v = c.get_pixel(35, 50).0[0];
         assert!(v > 100 && v < 200);
+        // two overlapping areas: the overlap is not darker than the inside of one area
+        let mut c = RgbImage::from_pixel(100, 100, Rgb([200, 200, 200]));
+        dim(&mut c, &[Rect { x: 10, y: 10, w: 40, h: 40 }, Rect { x: 30, y: 30, w: 40, h: 40 }], 10, 0.5);
+        assert!((99..=101).contains(&c.get_pixel(40, 40).0[0]));
+        assert!((99..=101).contains(&c.get_pixel(20, 20).0[0]));
+        assert!((99..=101).contains(&c.get_pixel(60, 60).0[0]));
         let panel = vec![0u8; 10 * 10 * 4];
         let mut c = RgbImage::from_pixel(20, 20, Rgb([200, 200, 200]));
         blend_panel(&mut c, &panel, 10, 10, 5, 5, 1.0, 3);

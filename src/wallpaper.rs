@@ -130,12 +130,14 @@ pub fn build_image(pics: &[DynamicImage], c: &Settings, wd: Option<&Weather>, ou
     let to_canvas = |r: Rect| Rect { x: r.x - origin.x, y: r.y - origin.y, ..r };
     let weather_shown = c.weather_on;
     if c.dim {
+        let mut areas = Vec::new();
         if weather_shown {
-            compose::dim(&mut canvas, to_canvas(wr), s0(64), 0.35);
+            areas.push(to_canvas(wr));
         }
         if c.calc_on {
-            compose::dim(&mut canvas, to_canvas(cr), s0(64), 0.35);
+            areas.push(to_canvas(cr));
         }
+        compose::dim(&mut canvas, &areas, s0(64), 0.35);
     }
     if c.weather_on && c.weather_on_picture {
         let (pw, ph, px) = weather_pixels(c, wd);
