@@ -13,7 +13,7 @@ Start Menu → **Wallpapers** has: Wallpapers, Wallpapers Settings, Uninstall Wa
 ## Use
 - **Tray icon** (next to the clock): right-click for the menu, double-click for Settings.
   Menu items: Next / Previous wallpaper, Like (kept forever), Dislike (deleted, never shown again), Pause changing,
-  About this picture, Open picture folder, Desktop preview, Show weather / calculator, Check for updates, Settings, Exit.
+  About this picture (what and where, coordinates when known, "show on the map"), Open picture folder, Desktop preview, Show weather / calculator, Check for updates, Settings, Exit.
 - **Hotkeys** (can be changed in Settings → Hotkeys): Ctrl+Alt+N next picture, Ctrl+Alt+C calculator,
   Ctrl+Alt+W weather on/off, Ctrl+Alt+L like.
 - **Weather widget**: drag it anywhere. Right-click to hide it; double-click to open Settings.

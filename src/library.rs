@@ -20,6 +20,15 @@ pub struct Meta {
     pub url: String,
     #[serde(default)]
     pub prompt: Option<String>,
+    /// what is on the picture (title, description or tags)
+    #[serde(default)]
+    pub title: String,
+    /// where it was taken
+    #[serde(default)]
+    pub place: String,
+    /// GPS position (latitude, longitude)
+    #[serde(default)]
+    pub geo: Option<(f64, f64)>,
     #[serde(default)]
     pub width: u32,
     #[serde(default)]

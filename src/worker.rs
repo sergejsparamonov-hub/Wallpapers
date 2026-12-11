@@ -310,7 +310,12 @@ fn fetch(st: &mut State, c: &Settings, lib: &Library, src: usize, cat: usize, ca
             if list.is_empty() && w > 1920 {
                 list = sources::parse_wallhaven(&net::get_text(&sources::wallhaven_url(query, 1920, 1080, st.rng.next()), &[])?);
             }
-            ("wallhaven", pick_new(st, lib, &dis, "wallhaven", list)?, None, None)
+            let mut f = pick_new(st, lib, &dis, "wallhaven", list)?;
+            // the search answer has no tags: ask for the details of this one picture (not important if it fails)
+            if let Ok(j) = net::get_text(&sources::wallhaven_info_url(&f.id), &[]) {
+                f.title = sources::parse_wallhaven_tags(&j);
+            }
+            ("wallhaven", f, None, None)
         }
         config::SRC_NASA => {
             let list = sources::parse_nasa(&net::get_text(&sources::nasa_url(&c.nasa_key), &[])?);
@@ -403,6 +408,9 @@ fn fetch(st: &mut State, c: &Settings, lib: &Library, src: usize, cat: usize, ca
         page: found.page.clone(),
         url: found.url.clone(),
         prompt,
+        title: found.title.clone(),
+        place: found.place.clone(),
+        geo: found.geo,
         width: img.width(),
         height: img.height(),
         saved: now(),

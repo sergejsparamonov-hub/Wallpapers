@@ -15,6 +15,24 @@ pub struct Found {
     pub headers: Vec<(String, String)>,
     /// Unsplash asks to call this address when a picture is used
     pub ping: Option<String>,
+    /// what is on the picture (title, description or tags)
+    pub title: String,
+    /// where it was taken, e.g. "Fitz Roy, Patagonia, Argentina"
+    pub place: String,
+    /// GPS position (latitude, longitude) when the source knows it
+    pub geo: Option<(f64, f64)>,
+}
+
+/// Bing "copyright": "Place, Country (© Author/Agency)" → (place, author).
+fn split_copyright(s: &str) -> (String, String) {
+    match s.rfind(" (©").or_else(|| s.rfind("(©")) {
+        Some(i) => (s[..i].trim().to_string(), s[i..].trim().trim_start_matches('(').trim_end_matches(')').trim().to_string()),
+        None => (String::new(), s.trim().to_string()),
+    }
+}
+
+fn text(v: &Value) -> String {
+    v.as_str().map(|s| s.trim().replace(['\n', '\r'], " ")).unwrap_or_default()
 }
 
 pub type Headers = Vec<(String, String)>;
@@ -45,10 +63,14 @@ pub fn parse_bing(json: &str) -> Vec<Found> {
     for im in v["images"].as_array().into_iter().flatten() {
         let Some(base) = im["urlbase"].as_str() else { continue };
         let id = base.rsplit("id=").next().unwrap_or(base).trim_start_matches("OHR.").to_string();
+        let (place, author) = split_copyright(im["copyright"].as_str().unwrap_or("Bing"));
         out.push(Found {
             id: id.split('_').next().unwrap_or(&id).to_string(),
             url: format!("https://www.bing.com{base}_UHD.jpg"),
-            author: im["copyright"].as_str().unwrap_or("Bing").to_string(),
+            // other markets send just "Info" as the title
+            title: Some(text(&im["title"])).filter(|t| !t.eq_ignore_ascii_case("info")).unwrap_or_default(),
+            place,
+            author: if author.is_empty() { "Bing".into() } else { author },
             page: im["copyrightlink"].as_str().unwrap_or("https://www.bing.com").to_string(),
             ..Default::default()
         });
@@ -86,6 +108,18 @@ pub fn parse_wallhaven(json: &str) -> Vec<Found> {
     out
 }
 
+/// Details of one Wallhaven picture (the search answer has no tags).
+pub fn wallhaven_info_url(id: &str) -> String {
+    format!("https://wallhaven.cc/api/v1/w/{}", url_encode(id))
+}
+
+/// Tags of a Wallhaven picture as "mountain, lake, forest" (at most 8).
+pub fn parse_wallhaven_tags(json: &str) -> String {
+    let v = parse(json);
+    let tags: Vec<String> = v["data"]["tags"].as_array().into_iter().flatten().map(|t| text(&t["name"])).filter(|s| !s.is_empty()).take(8).collect();
+    tags.join(", ")
+}
+
 // ---------------------------------------------------------------- NASA Astronomy Picture of the Day
 
 pub fn nasa_url(key: &str) -> String {
@@ -107,6 +141,7 @@ pub fn parse_nasa(json: &str) -> Vec<Found> {
             url: url.to_string(),
             author: a["copyright"].as_str().map(|s| s.trim().replace('\n', " ")).unwrap_or_else(|| "NASA".into()),
             page: format!("https://apod.nasa.gov/apod/ap{}.html", date.replace('-', "").get(2..).unwrap_or("")),
+            title: text(&a["title"]),
             ..Default::default()
         });
     }
@@ -126,7 +161,23 @@ pub fn parse_unsplash(json: &str, width: u32, key: &str) -> Vec<Found> {
     let v = parse(json);
     let Some(raw) = v["urls"]["raw"].as_str() else { return vec![] };
     let sep = if raw.contains('?') { '&' } else { '?' };
+    let loc = &v["location"];
+    let mut place = text(&loc["name"]);
+    if place.is_empty() {
+        place = [text(&loc["city"]), text(&loc["country"])].iter().filter(|s| !s.is_empty()).cloned().collect::<Vec<_>>().join(", ");
+    }
+    let geo = match (loc["position"]["latitude"].as_f64(), loc["position"]["longitude"].as_f64()) {
+        (Some(la), Some(lo)) if la != 0.0 || lo != 0.0 => Some((la, lo)),
+        _ => None,
+    };
+    let mut title = text(&v["description"]);
+    if title.is_empty() {
+        title = text(&v["alt_description"]);
+    }
     vec![Found {
+        title,
+        place,
+        geo,
         id: v["id"].as_str().unwrap_or("").to_string(),
         url: format!("{raw}{sep}w={width}&fm=jpg&q=85"),
         author: v["user"]["name"].as_str().unwrap_or("Unsplash").to_string(),
@@ -154,6 +205,7 @@ pub fn parse_pexels(json: &str) -> Vec<Found> {
             id: p["id"].as_u64().map(|x| x.to_string()).unwrap_or_default(),
             url: url.to_string(),
             author: p["photographer"].as_str().unwrap_or("Pexels").to_string(),
+            title: text(&p["alt"]),
             page: p["url"].as_str().unwrap_or("").to_string(),
             ..Default::default()
         });
@@ -220,9 +272,14 @@ mod tests {
 
     #[test]
     fn bing() {
-        let j = r#"{"images":[{"urlbase":"/th?id=OHR.SnowyOwl_EN-US123","copyright":"Owl (© Someone)","copyrightlink":"https://x"}]}"#;
+        let j = r#"{"images":[{"urlbase":"/th?id=OHR.SnowyOwl_EN-US123","title":"Winter guest","copyright":"Snowy owl, Ontario, Canada (© Someone/Getty)","copyrightlink":"https://x"}]}"#;
         let f = parse_bing(j);
         assert_eq!(f[0].id, "SnowyOwl");
+        assert_eq!(f[0].title, "Winter guest");
+        assert_eq!(f[0].place, "Snowy owl, Ontario, Canada");
+        assert_eq!(f[0].author, "© Someone/Getty");
+        assert_eq!(split_copyright("Just text"), (String::new(), "Just text".to_string()));
+        assert_eq!(parse_wallhaven_tags(r#"{"data":{"tags":[{"name":"mountain"},{"name":"lake"}]}}"#), "mountain, lake");
         assert_eq!(f[0].url, "https://www.bing.com/th?id=OHR.SnowyOwl_EN-US123_UHD.jpg");
         assert!(bing_url("lv").ends_with("mkt=lv-LV"));
     }

@@ -141,6 +141,22 @@ pub fn expand_env(p: &str) -> String {
 }
 
 /// %LOCALAPPDATA%\Wallpapers (cache, log, current picture).
+/// "56.9496° N, 24.1052° E"
+pub fn geo_text(lat: f64, lon: f64) -> String {
+    format!("{:.4}° {}, {:.4}° {}", lat.abs(), if lat >= 0.0 { "N" } else { "S" }, lon.abs(), if lon >= 0.0 { "E" } else { "W" })
+}
+
+/// Map address for a picture place: the exact point when known, otherwise a search by name
+/// (Google Maps also finds texts like "Snowy owl, Ontario, Canada").
+pub fn map_url(place: &str, geo: Option<(f64, f64)>) -> Option<String> {
+    const BASE: &str = "https://www.google.com/maps/search/?api=1&query=";
+    if let Some((la, lo)) = geo {
+        return Some(format!("{BASE}{la:.5}%2C{lo:.5}"));
+    }
+    let p = place.trim();
+    (!p.is_empty()).then(|| format!("{BASE}{}", url_encode(p)))
+}
+
 pub fn local_dir() -> PathBuf {
     std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(|| std::env::temp_dir()).join("Wallpapers")
 }
@@ -154,6 +170,14 @@ pub fn version_tuple(v: &str) -> (u32, u32, u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn map_links() {
+        assert_eq!(geo_text(56.94961, -24.10516), "56.9496° N, 24.1052° W");
+        assert_eq!(map_url("", None), None);
+        assert_eq!(map_url("Fitz Roy, Argentina", None).unwrap(), "https://www.google.com/maps/search/?api=1&query=Fitz%20Roy%2C%20Argentina");
+        assert!(map_url("x", Some((-49.27, -73.04))).unwrap().ends_with("query=-49.27000%2C-73.04000"));
+    }
 
     #[test]
     fn dates() {

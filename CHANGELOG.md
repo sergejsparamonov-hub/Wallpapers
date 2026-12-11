@@ -10,6 +10,9 @@
 - Moving or resizing a widget now redraws the wallpaper at once (before, the dark area stayed at the old place).
 - After the update from 0.1.0 "easier reading" is off too (new INI key `[Weather] Darken`; the old `DimUnder` is
   ignored). Where the weather and calculator areas overlap, the picture is no longer darkened twice.
+- "About this picture" tells what is on the picture and where: **What** (Bing / NASA title, Unsplash / Pexels
+  description, Wallhaven tags), **Place** (Bing, Unsplash), **Coordinates** (Unsplash, when the photographer saved them).
+  When a place is known, it offers to show it on Google Maps.
 - Updates come from GitHub: the update address is now
   `https://github.com/sergejsparamonov-hub/Wallpapers/releases/latest/download` (also when the field was empty).
 

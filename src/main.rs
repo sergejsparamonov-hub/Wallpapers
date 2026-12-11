@@ -401,6 +401,18 @@ mod app {
         let m = META.with(|m| m.borrow().clone());
         let c = cfg();
         let mut s_ = String::new();
+        if !m.title.is_empty() {
+            s_.push_str(&format!("{}: {}\n", t("info_what"), m.title));
+        }
+        if !m.place.is_empty() {
+            s_.push_str(&format!("{}: {}\n", t("info_place"), m.place));
+        }
+        if let Some((la, lo)) = m.geo {
+            s_.push_str(&format!("{}: {}\n", t("info_coords"), crate::util::geo_text(la, lo)));
+        }
+        if !m.title.is_empty() || !m.place.is_empty() || m.geo.is_some() {
+            s_.push('\n');
+        }
         if !m.category.is_empty() {
             s_.push_str(&format!("{}: {}\n", t("info_category"), t(&m.category)));
         }
@@ -422,7 +434,18 @@ mod app {
         if let Some(pr) = &m.prompt {
             s_.push_str(&format!("\n{}: {pr}", t("info_prompt")));
         }
-        msgbox(main_hwnd(), s_.trim_end(), t("menu_about_pic").trim_end_matches('…'), MB_ICONINFORMATION);
+        let title = t("menu_about_pic").trim_end_matches('…');
+        match crate::util::map_url(&m.place, m.geo) {
+            Some(url) => {
+                let q = format!("{}\n\n{}", s_.trim_end(), t("info_map_q"));
+                if msgbox(main_hwnd(), &q, title, MB_ICONINFORMATION | MB_YESNO) == IDYES {
+                    open_path(&url);
+                }
+            }
+            None => {
+                msgbox(main_hwnd(), s_.trim_end(), title, MB_ICONINFORMATION);
+            }
+        }
     }
 
     unsafe fn like() {
