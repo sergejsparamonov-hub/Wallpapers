@@ -1,0 +1,8 @@
+# build output (the setup for users is in download/)
+/dist/
+/target/
+*.pdb
+# never publish keys
+*.pem
+*.key
+.env

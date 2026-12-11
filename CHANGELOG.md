@@ -1,0 +1,34 @@
+# Changelog
+
+## 0.1.0 — 2026-12-11 — first full build
+- Installer `Wallpapers-Setup-0.1.0.exe` for the current user (no admin): EN/LV/RU/UA, Start Menu group
+  (Wallpapers, Wallpapers Settings, Uninstall), "Start with Windows", optional desktop shortcut, entry in Apps & Features.
+  Uninstall asks before it deletes the settings and the pictures. `/S` = silent install (used by updates).
+- Real wallpapers from Bing, Wallhaven, NASA APOD, Unsplash and Pexels (own key), an own folder, and AI pictures
+  (Pollinations.ai free; OpenAI / Stability with an own key). Categories by % and own search words.
+  On errors the next source is tried; without internet a saved picture is used (offline mode).
+- The wallpaper image is made to fit the monitors: one picture, a different picture on each monitor, or one wide picture.
+  Weather can be drawn on the picture; "easier reading" darkens the picture under the widgets.
+- Pictures are saved in `Pictures\Wallpapers` with a description file and deleted after 20 days (Liked are kept).
+  Previous / Next walk through the history; Dislike deletes the picture and never downloads it again.
+- Real weather from Open-Meteo (place search, or approximate place from the internet address), updated every 30 minutes,
+  the last forecast is kept for offline use. New icons: fog, thunderstorm.
+- New calculator like the Windows "Standard" calculator: buttons, keyboard, Ctrl+C / Ctrl+V, only the last result is saved.
+- Updates: the app reads a signed `latest.json` (Ed25519) from the update address, checks SHA-256 of the setup and
+  installs it silently. The address is empty until the GitHub release channel is set up.
+- New picture groups "New Year 2027" and "Fireworks" (on by default, 10 each; AI pictures get festive extra words).
+- License: GNU GPL v3 or later (LICENSE file, also installed with the app; shown on the About page).
+- Fix: the calculator stayed a white box until it was clicked (empty text line crashed the drawing).
+  A program error is now written to the log file.
+- Log file `%LOCALAPPDATA%\Wallpapers\wallpapers.log`; API keys in the INI are encrypted for the Windows user (DPAPI).
+
+## 0.0.1 — 2026-12-11 — Phase A design prototype
+- Desktop preview with 5 sample pictures (landscape, sea, space, city, AI flowers), Next/Previous, Like, Dislike, Pause, About this picture.
+- Weather widget, Android-like: big temperature, city, high/low, "feels like", 1–5 days or day/night, °C/°F, dark/light style.
+  It can be a widget on the desktop or drawn on the wallpaper. It has transparency, "easier reading" (darkens the picture under the widgets) and click-through.
+- Calculator widget: type an expression and press Enter. The last result is saved in the INI, and a click copies it.
+- Settings window with 9 pages: General, Categories (% sliders), Sources (Bing, Wallhaven, NASA, Unsplash, Pexels,
+  own folder, AI), Pictures (folder, delete after 20 days), Weather, Calculator, Hotkeys (can be changed), Updates, About.
+- 4 languages: EN / LV / RU / UA. The first start uses the Windows language, and a change applies immediately.
+- Tray icon + menu, hotkeys Ctrl+Alt+N / C / W / L, only one copy runs at a time.
+- Settings are saved to `%APPDATA%\Wallpapers\settings-demo.ini`.

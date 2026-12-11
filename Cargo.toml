@@ -1,0 +1,60 @@
+[package]
+name = "wallpapers"
+version = "0.1.0"
+edition = "2021"
+description = "Wallpapers - HD wallpapers, weather and calculator widgets for Windows"
+license = "GPL-3.0-or-later"
+build = "build.rs"
+
+[[bin]]
+name = "wallpapers"
+path = "src/main.rs"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+ed25519-dalek = "2"
+sha2 = "0.10"
+base64 = "0.22"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_UI_Controls",
+    "Win32_UI_Shell",
+    "Win32_UI_Shell_Common",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_HiDpi",
+    "Win32_System_LibraryLoader",
+    "Win32_System_DataExchange",
+    "Win32_System_Memory",
+    "Win32_System_Ole",
+    "Win32_System_Com",
+    "Win32_System_Threading",
+    "Win32_System_Registry",
+    "Win32_Globalization",
+    "Win32_System_SystemInformation",
+    "Win32_System_SystemServices",
+    "Win32_Security",
+    "Win32_Security_Cryptography",
+    "Win32_Networking_WinHttp",
+] }
+
+[build-dependencies]
+embed-resource = "3"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
+[profile.release.package.image]
+opt-level = 3
+
+[profile.release.package.zune-jpeg]
+opt-level = 3

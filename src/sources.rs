@@ -1,0 +1,274 @@
+//! Picture sources: request addresses and reading of their answers (no network code here,
+//! so everything can be tested). The download itself is in worker.rs.
+
+use crate::util::url_encode;
+use serde_json::Value;
+
+/// One picture found by a source.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Found {
+    pub id: String,
+    pub url: String,
+    pub author: String,
+    pub page: String,
+    /// extra request headers for the download
+    pub headers: Vec<(String, String)>,
+    /// Unsplash asks to call this address when a picture is used
+    pub ping: Option<String>,
+}
+
+pub type Headers = Vec<(String, String)>;
+
+fn h(k: &str, v: &str) -> (String, String) {
+    (k.to_string(), v.to_string())
+}
+
+fn parse(json: &str) -> Value {
+    serde_json::from_str(json).unwrap_or(Value::Null)
+}
+
+// ---------------------------------------------------------------- Bing (picture of the day, UHD)
+
+pub fn bing_url(lang: &str) -> String {
+    let mkt = match lang {
+        "lv" => "lv-LV",
+        "ru" => "ru-RU",
+        "uk" => "uk-UA",
+        _ => "en-US",
+    };
+    format!("https://www.bing.com/HPImageArchive.aspx?format=js&idx=0&n=8&mkt={mkt}")
+}
+
+pub fn parse_bing(json: &str) -> Vec<Found> {
+    let v = parse(json);
+    let mut out = Vec::new();
+    for im in v["images"].as_array().into_iter().flatten() {
+        let Some(base) = im["urlbase"].as_str() else { continue };
+        let id = base.rsplit("id=").next().unwrap_or(base).trim_start_matches("OHR.").to_string();
+        out.push(Found {
+            id: id.split('_').next().unwrap_or(&id).to_string(),
+            url: format!("https://www.bing.com{base}_UHD.jpg"),
+            author: im["copyright"].as_str().unwrap_or("Bing").to_string(),
+            page: im["copyrightlink"].as_str().unwrap_or("https://www.bing.com").to_string(),
+            ..Default::default()
+        });
+    }
+    out
+}
+
+// ---------------------------------------------------------------- Wallhaven (no key for safe pictures)
+
+pub fn wallhaven_url(query: &str, min_w: u32, min_h: u32, seed: u64) -> String {
+    format!(
+        "https://wallhaven.cc/api/v1/search?q={}&categories=100&purity=100&atleast={min_w}x{min_h}&ratios=landscape&sorting=random&seed={}",
+        url_encode(query),
+        seed % 1_000_000
+    )
+}
+
+pub fn parse_wallhaven(json: &str) -> Vec<Found> {
+    let v = parse(json);
+    let mut out = Vec::new();
+    for d in v["data"].as_array().into_iter().flatten() {
+        // only safe-for-work pictures, whatever the server says
+        if d["purity"].as_str().unwrap_or("sfw") != "sfw" {
+            continue;
+        }
+        let (Some(id), Some(path)) = (d["id"].as_str(), d["path"].as_str()) else { continue };
+        out.push(Found {
+            id: id.to_string(),
+            url: path.to_string(),
+            author: "wallhaven.cc".into(),
+            page: d["url"].as_str().unwrap_or("").to_string(),
+            ..Default::default()
+        });
+    }
+    out
+}
+
+// ---------------------------------------------------------------- NASA Astronomy Picture of the Day
+
+pub fn nasa_url(key: &str) -> String {
+    let k = if key.trim().is_empty() { "DEMO_KEY" } else { key.trim() };
+    format!("https://api.nasa.gov/planetary/apod?api_key={}&count=6&thumbs=false", url_encode(k))
+}
+
+pub fn parse_nasa(json: &str) -> Vec<Found> {
+    let v = parse(json);
+    let mut out = Vec::new();
+    for a in v.as_array().into_iter().flatten() {
+        if a["media_type"].as_str() != Some("image") {
+            continue;
+        }
+        let Some(url) = a["hdurl"].as_str().or_else(|| a["url"].as_str()) else { continue };
+        let date = a["date"].as_str().unwrap_or("");
+        out.push(Found {
+            id: date.to_string(),
+            url: url.to_string(),
+            author: a["copyright"].as_str().map(|s| s.trim().replace('\n', " ")).unwrap_or_else(|| "NASA".into()),
+            page: format!("https://apod.nasa.gov/apod/ap{}.html", date.replace('-', "").get(2..).unwrap_or("")),
+            ..Default::default()
+        });
+    }
+    out
+}
+
+// ---------------------------------------------------------------- Unsplash (free personal key)
+
+pub fn unsplash_request(query: &str, key: &str) -> (String, Headers) {
+    (
+        format!("https://api.unsplash.com/photos/random?query={}&orientation=landscape&content_filter=high", url_encode(query)),
+        vec![h("Authorization", &format!("Client-ID {}", key.trim())), h("Accept-Version", "v1")],
+    )
+}
+
+pub fn parse_unsplash(json: &str, width: u32, key: &str) -> Vec<Found> {
+    let v = parse(json);
+    let Some(raw) = v["urls"]["raw"].as_str() else { return vec![] };
+    let sep = if raw.contains('?') { '&' } else { '?' };
+    vec![Found {
+        id: v["id"].as_str().unwrap_or("").to_string(),
+        url: format!("{raw}{sep}w={width}&fm=jpg&q=85"),
+        author: v["user"]["name"].as_str().unwrap_or("Unsplash").to_string(),
+        page: v["links"]["html"].as_str().unwrap_or("").to_string(),
+        ping: v["links"]["download_location"].as_str().map(|s| s.to_string()),
+        headers: vec![h("Authorization", &format!("Client-ID {}", key.trim()))],
+    }]
+}
+
+// ---------------------------------------------------------------- Pexels (free personal key)
+
+pub fn pexels_request(query: &str, key: &str, page: usize) -> (String, Headers) {
+    (
+        format!("https://api.pexels.com/v1/search?query={}&orientation=landscape&size=large&per_page=40&page={page}", url_encode(query)),
+        vec![h("Authorization", key.trim())],
+    )
+}
+
+pub fn parse_pexels(json: &str) -> Vec<Found> {
+    let v = parse(json);
+    let mut out = Vec::new();
+    for p in v["photos"].as_array().into_iter().flatten() {
+        let Some(url) = p["src"]["original"].as_str() else { continue };
+        out.push(Found {
+            id: p["id"].as_u64().map(|x| x.to_string()).unwrap_or_default(),
+            url: url.to_string(),
+            author: p["photographer"].as_str().unwrap_or("Pexels").to_string(),
+            page: p["url"].as_str().unwrap_or("").to_string(),
+            ..Default::default()
+        });
+    }
+    out
+}
+
+// ---------------------------------------------------------------- AI pictures
+
+/// Prompt from the category words (or the user's own prompt).
+pub fn ai_prompt(query: &str, own: &str) -> String {
+    if !own.trim().is_empty() {
+        return own.trim().to_string();
+    }
+    format!("beautiful {query}, wide desktop wallpaper, highly detailed, sharp focus, natural light, no text, no watermark")
+}
+
+pub fn pollinations_url(prompt: &str, seed: u64) -> String {
+    format!(
+        "https://image.pollinations.ai/prompt/{}?width=1920&height=1080&nologo=true&seed={}",
+        url_encode(prompt),
+        seed % 1_000_000_000
+    )
+}
+
+pub fn openai_request(prompt: &str, key: &str) -> (String, Headers, Vec<u8>) {
+    let body = serde_json::json!({"model": "gpt-image-1", "prompt": prompt, "size": "1536x1024", "n": 1});
+    (
+        "https://api.openai.com/v1/images/generations".into(),
+        vec![h("Authorization", &format!("Bearer {}", key.trim())), h("Content-Type", "application/json")],
+        body.to_string().into_bytes(),
+    )
+}
+
+/// The base64 picture in an OpenAI answer.
+pub fn parse_openai(json: &str) -> Option<Vec<u8>> {
+    use base64::Engine;
+    let v = parse(json);
+    let b = v["data"][0]["b64_json"].as_str()?;
+    base64::engine::general_purpose::STANDARD.decode(b).ok()
+}
+
+pub fn stability_request(prompt: &str, key: &str) -> (String, Headers, Vec<u8>) {
+    let boundary = "----WallpapersFormBoundary7d2a";
+    let mut body = Vec::new();
+    for (name, val) in [("prompt", prompt), ("aspect_ratio", "16:9"), ("output_format", "jpeg")] {
+        body.extend_from_slice(format!("--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{val}\r\n").as_bytes());
+    }
+    body.extend_from_slice(format!("--{boundary}--\r\n").as_bytes());
+    (
+        "https://api.stability.ai/v2beta/stable-image/generate/core".into(),
+        vec![
+            h("Authorization", &format!("Bearer {}", key.trim())),
+            h("Accept", "image/*"),
+            h("Content-Type", &format!("multipart/form-data; boundary={boundary}")),
+        ],
+        body,
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bing() {
+        let j = r#"{"images":[{"urlbase":"/th?id=OHR.SnowyOwl_EN-US123","copyright":"Owl (© Someone)","copyrightlink":"https://x"}]}"#;
+        let f = parse_bing(j);
+        assert_eq!(f[0].id, "SnowyOwl");
+        assert_eq!(f[0].url, "https://www.bing.com/th?id=OHR.SnowyOwl_EN-US123_UHD.jpg");
+        assert!(bing_url("lv").ends_with("mkt=lv-LV"));
+    }
+
+    #[test]
+    fn wallhaven() {
+        let j = r#"{"data":[{"id":"abc","path":"https://w.wallhaven.cc/full/ab/wallhaven-abc.jpg","url":"https://wallhaven.cc/w/abc","purity":"sfw"},
+                            {"id":"bad","path":"https://x/y.jpg","purity":"sketchy"}]}"#;
+        let f = parse_wallhaven(j);
+        assert_eq!(f.len(), 1);
+        assert_eq!(f[0].id, "abc");
+        assert!(wallhaven_url("sea ocean", 3840, 2160, 5).contains("q=sea%20ocean&categories=100&purity=100&atleast=3840x2160"));
+    }
+
+    #[test]
+    fn nasa() {
+        let j = r#"[{"date":"2024-05-01","media_type":"image","hdurl":"https://apod.nasa.gov/a.jpg","copyright":"\nJohn"},
+                    {"date":"2024-05-02","media_type":"video","url":"https://youtube"}]"#;
+        let f = parse_nasa(j);
+        assert_eq!(f.len(), 1);
+        assert_eq!(f[0].author, "John");
+        assert_eq!(f[0].page, "https://apod.nasa.gov/apod/ap240501.html");
+    }
+
+    #[test]
+    fn unsplash_and_pexels() {
+        let j = r#"{"id":"u1","urls":{"raw":"https://images.unsplash.com/photo-1?ixid=x"},"user":{"name":"Anna"},
+                    "links":{"html":"https://unsplash.com/p","download_location":"https://api.unsplash.com/photos/u1/download"}}"#;
+        let f = parse_unsplash(j, 3840, "k");
+        assert_eq!(f[0].url, "https://images.unsplash.com/photo-1?ixid=x&w=3840&fm=jpg&q=85");
+        assert_eq!(f[0].ping.as_deref(), Some("https://api.unsplash.com/photos/u1/download"));
+        let p = r#"{"photos":[{"id":77,"url":"https://pexels.com/p/77","photographer":"Ben","src":{"original":"https://images.pexels.com/77.jpeg"}}]}"#;
+        let f = parse_pexels(p);
+        assert_eq!(f[0].id, "77");
+        assert_eq!(f[0].author, "Ben");
+    }
+
+    #[test]
+    fn ai() {
+        assert!(ai_prompt("sea", "").starts_with("beautiful sea"));
+        assert_eq!(ai_prompt("sea", " red boat "), "red boat");
+        assert!(pollinations_url("a b", 12).starts_with("https://image.pollinations.ai/prompt/a%20b?width=1920"));
+        let (_, hd, body) = stability_request("x", "k");
+        assert!(String::from_utf8(body).unwrap().contains("name=\"prompt\"\r\n\r\nx\r\n"));
+        assert!(hd.iter().any(|(k, v)| k == "Content-Type" && v.contains("boundary=")));
+        let j = r#"{"data":[{"b64_json":"aGVsbG8="}]}"#;
+        assert_eq!(parse_openai(j).unwrap(), b"hello");
+    }
+}
