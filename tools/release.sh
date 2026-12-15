@@ -9,14 +9,15 @@
 # Notes: English from the CHANGELOG.md section "## <version>", other languages from
 # release-notes/<version>.<lv|ru|uk>.txt when the file exists (English is used otherwise).
 # The private keys never leave their hosts: ~/.config/wallpapers/release-ed25519.pem (work, key 1) and
-# release-ed25519-home.pem (home, key 2). Never on the Drive or GitHub!
+# release-ed25519-home.pem (home, key 2) and release-ed25519-vps.pem (VPS, key 3, since 0.1.3). Never on the Drive or GitHub!
 set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")/.."
 BASE=${1:?usage: tools/release.sh <download-base-url>}
-# key 1 (work host) or key 2 (home host, since 0.1.2); the app accepts both. 0.1.0 / 0.1.1 know only key 1.
+# key 1 (work), key 2 (home, since 0.1.2) or key 3 (VPS, since 0.1.3); the app accepts all of them.
+# 0.1.0 / 0.1.1 know only key 1, 0.1.2 knows keys 1 and 2: a version is signed with a key that the INSTALLED version knows.
 KEY=${WALLPAPERS_KEY:-}
 if [ -z "$KEY" ]; then
-    for k in "$HOME/.config/wallpapers/release-ed25519.pem" "$HOME/.config/wallpapers/release-ed25519-home.pem"; do
+    for k in "$HOME/.config/wallpapers/release-ed25519.pem" "$HOME/.config/wallpapers/release-ed25519-home.pem" "$HOME/.config/wallpapers/release-ed25519-vps.pem"; do
         [ -r "$k" ] && { KEY=$k; break; }
     done
 fi

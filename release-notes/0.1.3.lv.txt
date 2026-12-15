@@ -1,0 +1,1 @@
+• Tiek pieņemta trešā atjauninājumu atslēga, tāpēc jaunas versijas var izlaist arī no cita datora. Atjauninājums tiek instalēts tikai tad, ja paraksts ir derīgs un SHA-256 sakrīt.

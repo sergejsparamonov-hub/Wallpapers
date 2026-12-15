@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.3 — 2026-12-15 — third update key
+- A third update key is accepted, so new versions can also be released from another computer.
+  An update is still installed only when its signature is valid and the setup's SHA-256 matches.
+
 ## 0.1.2 — 2026-12-11 — second update key
 - Updates can be signed with a second key, so new versions can be released from another computer.
   An update is still installed only when its signature is valid and the setup's SHA-256 matches.
