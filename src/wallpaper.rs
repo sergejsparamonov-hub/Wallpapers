@@ -65,15 +65,18 @@ fn work_area() -> RECT {
     }
 }
 
-/// Screen rectangles of the weather widget and the calculator (saved place or top-right corner).
-pub fn widget_rects(c: &Settings) -> (Rect, Rect) {
+/// Screen rectangles of the weather widget, the calculator and the news (saved place or the default one:
+/// top-right corner, calculator below the weather, news to the left of the weather).
+pub fn widget_rects(c: &Settings) -> (Rect, Rect, Rect) {
     let (pw, ph) = widgets::panel_size(c);
     let (cw, ch) = crate::calc_widget::size(c);
     let wa = work_area();
     let wx = if c.weather_pos.0 == i32::MIN { (wa.right - pw - s0(32), wa.top + s0(32)) } else { c.weather_pos };
     let weather = keep_on_screen(Rect { x: wx.0, y: wx.1, w: pw, h: ph });
     let cx = if c.calc_pos.0 == i32::MIN { (wa.right - cw - s0(32), weather.y + ph + s0(16)) } else { c.calc_pos };
-    (weather, keep_on_screen(Rect { x: cx.0, y: cx.1, w: cw, h: ch }))
+    let (nw, nh) = crate::news_widget::size(c);
+    let nx = if c.news_pos.0 == i32::MIN { (weather.x - nw - s0(16), weather.y) } else { c.news_pos };
+    (weather, keep_on_screen(Rect { x: cx.0, y: cx.1, w: cw, h: ch }), keep_on_screen(Rect { x: nx.0, y: nx.1, w: nw, h: nh }))
 }
 
 /// A widget that got bigger must not go past the right or bottom edge of the work area of its monitor.
@@ -126,7 +129,7 @@ pub fn build_image(pics: &[DynamicImage], c: &Settings, wd: Option<&Weather>, ou
     let mons = monitors();
     let lay = layout(c);
     let (mut canvas, origin) = compose::render(pics, &mons, lay, c.fit);
-    let (wr, cr) = widget_rects(c);
+    let (wr, cr, nr) = widget_rects(c);
     let to_canvas = |r: Rect| Rect { x: r.x - origin.x, y: r.y - origin.y, ..r };
     let weather_shown = c.weather_on;
     if c.dim {
@@ -136,6 +139,9 @@ pub fn build_image(pics: &[DynamicImage], c: &Settings, wd: Option<&Weather>, ou
         }
         if c.calc_on {
             areas.push(to_canvas(cr));
+        }
+        if c.news_on {
+            areas.push(to_canvas(nr));
         }
         compose::dim(&mut canvas, &areas, s0(64), 0.35);
     }

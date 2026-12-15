@@ -23,7 +23,10 @@ pub enum Job {
     /// build the image again (weather on the picture, settings changed, monitors changed)
     Recompose { cfg: Settings, path: PathBuf },
     Weather { cfg: Settings },
-    Find { name: String, country: String, lang: String },
+    /// headlines of the chosen countries
+    News { cfg: Settings },
+    /// place search; `which` = 0 main place, 1 second place
+    Find { name: String, country: String, lang: String, which: u8 },
     CheckUpdate { cfg: Settings, manual: bool },
     InstallUpdate(Latest),
     Cleanup { cfg: Settings, keep: Vec<PathBuf> },
@@ -33,9 +36,12 @@ pub enum Event {
     Picture { path: PathBuf, meta: Meta, new: bool, offline: bool, explicit: bool },
     PictureFailed { msg: String, explicit: bool },
     Weather(Weather),
+    /// weather of the second place
+    Weather2(Weather),
     WeatherFailed(String),
+    News(Vec<crate::news::Item>),
     AutoPlace(Place),
-    Places(Result<Vec<Place>, String>),
+    Places(Result<Vec<Place>, String>, u8),
     UpdateNotSet,
     UpdateNone,
     UpdateError(String),
@@ -101,19 +107,35 @@ fn run(st: &mut State, job: Job) {
                 st.send(Event::PictureFailed { msg, explicit: false });
             }
         },
-        Job::Weather { cfg } => match get_weather(st, &cfg) {
-            Ok(w) => {
-                st.weather = Some(w.clone());
-                st.send(Event::Weather(w));
+        Job::Weather { cfg } => {
+            match get_weather(st, &cfg) {
+                Ok(w) => {
+                    st.weather = Some(w.clone());
+                    st.send(Event::Weather(w));
+                }
+                Err(e) => {
+                    logln!("weather failed: {e}");
+                    st.send(Event::WeatherFailed(e));
+                }
             }
-            Err(e) => {
-                logln!("weather failed: {e}");
-                st.send(Event::WeatherFailed(e));
+            if cfg.loc2_on {
+                match get_weather2(&cfg) {
+                    Ok(w) => st.send(Event::Weather2(w)),
+                    Err(e) => logln!("weather (second place) failed: {e}"),
+                }
             }
-        },
-        Job::Find { name, country, lang } => {
+        }
+        Job::News { cfg } => {
+            let items = get_news(&cfg);
+            if items.is_empty() {
+                logln!("news: nothing received");
+            } else {
+                st.send(Event::News(items));
+            }
+        }
+        Job::Find { name, country, lang, which } => {
             let r = net::get_text(&weather::geocode_url(&name, &country, &lang), &[]).map(|j| weather::parse_geocode(&j));
-            st.send(Event::Places(r));
+            st.send(Event::Places(r, which));
         }
         Job::CheckUpdate { cfg, manual } => {
             if cfg.update_url.trim().is_empty() {
@@ -430,7 +452,9 @@ fn fetch(st: &mut State, c: &Settings, lib: &Library, src: usize, cat: usize, ca
     };
     let fmt = image::guess_format(&bytes).map_err(|_| "not a picture".to_string())?;
     let img = image::load_from_memory_with_format(&bytes, fmt).map_err(|e| e.to_string())?;
-    if img.width() < 1000 || img.height() < 500 {
+    // pictures from the internet must be at least Full HD (own folder and AI pictures: the user's choice)
+    let strict = !matches!(name, "local" | "ai");
+    if !sources::big_enough(img.width(), img.height(), strict) {
         return Err(format!("picture too small ({}×{})", img.width(), img.height()));
     }
     let ext = match fmt {
@@ -467,6 +491,23 @@ fn cache_path() -> PathBuf {
     local_dir().join("weather.json")
 }
 
+fn cache_path2() -> PathBuf {
+    local_dir().join("weather2.json")
+}
+
+pub fn load_weather_cache2() -> Option<Weather> {
+    serde_json::from_slice(&std::fs::read(cache_path2()).ok()?).ok()
+}
+
+/// Weather of the second place (always the saved place: no automatic location).
+fn get_weather2(c: &Settings) -> Result<Weather, String> {
+    let j = net::get_text(&weather::forecast_url(c.loc2_lat, c.loc2_lon), &[])?;
+    let w = weather::parse(&j, &c.loc2_place, now())?;
+    let _ = std::fs::create_dir_all(local_dir());
+    let _ = std::fs::write(cache_path2(), serde_json::to_vec(&w).unwrap_or_default());
+    Ok(w)
+}
+
 pub fn load_weather_cache() -> Option<Weather> {
     serde_json::from_slice(&std::fs::read(cache_path()).ok()?).ok()
 }
@@ -492,4 +533,29 @@ fn get_weather(st: &mut State, c: &Settings) -> Result<Weather, String> {
     let _ = std::fs::create_dir_all(local_dir());
     let _ = std::fs::write(cache_path(), serde_json::to_vec(&w).unwrap_or_default());
     Ok(w)
+}
+
+fn news_cache_path() -> PathBuf {
+    local_dir().join("news.json")
+}
+
+pub fn load_news_cache() -> Vec<crate::news::Item> {
+    std::fs::read(news_cache_path()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+}
+
+/// Reads all feeds of the chosen countries; a feed that fails is skipped.
+fn get_news(c: &Settings) -> Vec<crate::news::Item> {
+    let mut all = Vec::new();
+    for fd in crate::news::feeds(c.news_countries, c.news_lang as usize) {
+        match net::get_text(fd.url, &[]) {
+            Ok(x) => all.extend(crate::news::parse_feed(&x, fd.source, fd.country)),
+            Err(e) => logln!("news {} failed: {e}", fd.url),
+        }
+    }
+    let v = crate::news::choose(all, crate::news::COUNT);
+    if !v.is_empty() {
+        let _ = std::fs::create_dir_all(local_dir());
+        let _ = std::fs::write(news_cache_path(), serde_json::to_vec(&v).unwrap_or_default());
+    }
+    v
 }

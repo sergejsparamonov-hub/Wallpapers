@@ -1,7 +1,7 @@
 //! Settings window: left navigation (like Windows 11 Settings) + one page per topic.
 //! Changes are shown live; Save writes the INI file and closes, Close throws the changes away.
 
-use crate::config::{shares, Hotkey, Settings, CATEGORIES, COUNTRY_CODES, HOTKEYS, INTERVALS, SOURCES};
+use crate::config::{shares, NEWS_COUNTRIES, SWITCH_SECS, Hotkey, Settings, CATEGORIES, COUNTRY_CODES, HOTKEYS, INTERVALS, SOURCES};
 use crate::i18n::{t, Lang};
 use crate::ui::*;
 use crate::weather::Place;
@@ -26,8 +26,9 @@ const PX: i32 = 236;
 const PY: i32 = 70;
 const PAGE_W: i32 = W - PX - 28;
 
-const PAGES: [&str; 9] = [
-    "tab_general", "tab_categories", "tab_sources", "tab_pictures", "tab_weather", "tab_calc", "tab_hotkeys", "tab_updates", "tab_about",
+const PAGES: [&str; 11] = [
+    "tab_general", "tab_categories", "tab_sources", "tab_pictures", "tab_weather", "tab_place2", "tab_calc", "tab_news", "tab_hotkeys",
+    "tab_updates", "tab_about",
 ];
 const COUNTRIES: [&str; 8] = ["c_lv", "c_lt", "c_ee", "c_ua", "c_fi", "c_de", "c_pl", "c_se"];
 
@@ -103,6 +104,20 @@ const ID_AI_KEY: i32 = 1322;
 const ID_NASA_KEY: i32 = 1323;
 const ID_PLACE_NOW: i32 = 1520;
 const ID_STATS: i32 = 1420;
+const ID_P2_ON: i32 = 1530;
+const ID_COUNTRY2: i32 = 1531;
+const ID_CITY2: i32 = 1532;
+const ID_FIND2: i32 = 1533;
+const ID_PLACE_NOW2: i32 = 1534;
+const ID_SWITCH: i32 = 1535;
+const ID_ANIM: i32 = 1536;
+const ID_N_ON: i32 = 1900;
+const ID_N_C: i32 = 1901;
+const ID_N_LANG: i32 = 1910;
+const ID_N_TR: i32 = 1911;
+const ID_N_TR_PCT: i32 = 1912;
+const ID_N_SIZE: i32 = 1913;
+const ID_N_SIZE_PCT: i32 = 1914;
 
 thread_local! {
     static WND: Cell<HWND> = const { Cell::new(null_mut()) };
@@ -302,7 +317,7 @@ unsafe fn build() {
     let names: Vec<&str> = Lang::ALL.iter().map(|l| l.name()).collect();
     combo(ID_LANG, lx, 0, 240, &names, c.lang as usize, p);
     label(t("lbl_theme"), 0, 38, 200, p);
-    combo(ID_THEME, lx, 38, 240, &[t("theme_dark"), t("theme_light")], if c.dark { 0 } else { 1 }, p);
+    combo(ID_THEME, lx, 38, 240, &[t("theme_dark"), t("theme_light"), t("theme_ukraine")], c.theme.min(2) as usize, p);
     label(t("lbl_interval"), 0, 76, 200, p);
     let ints: Vec<&str> = INTERVALS.iter().map(|(k, _)| t(k)).collect();
     combo(ID_INTERVAL, lx, 76, 240, &ints, c.interval, p);
@@ -404,8 +419,25 @@ unsafe fn build() {
     add("STATIC", "", SS_LEFT, 0, 480, 372 + dy, 60, 20, ID_W_SIZE_PCT, p);
     note(t("size_note"), 0, 400 + dy, PAGE_W, 20, p);
 
-    // 5 Calculator
+    // 5 Second place and animation
     let p = 5;
+    check(ID_P2_ON, t("chk_place2"), 0, 0, PAGE_W, c.loc2_on, p);
+    label(t("lbl_country"), 24, 40, 80, p);
+    let cs2: Vec<&str> = COUNTRIES.iter().map(|k| t(k)).collect();
+    combo(ID_COUNTRY2, 108, 37, 160, &cs2, c.loc2_country.min(COUNTRIES.len() - 1), p);
+    label(t("lbl_city"), 282, 40, 64, p);
+    edit(ID_CITY2, &c.loc2_city, 348, 37, 150, 26, 0, p);
+    button(ID_FIND2, t("btn_find"), 506, 35, PAGE_W - 506, p);
+    add("STATIC", &place_text2(&c), SS_LEFT, 0, 24, 70, PAGE_W - 24, 20, ID_PLACE_NOW2, p);
+    label(t("lbl_switch"), 0, 116, 200, p);
+    let sw: Vec<String> = SWITCH_SECS.iter().map(|&v| if v == 0 { t("sw_manual").to_string() } else { t("sw_secs").replace("{n}", &v.to_string()) }).collect();
+    let swr: Vec<&str> = sw.iter().map(|x| x.as_str()).collect();
+    combo(ID_SWITCH, 210, 113, 280, &swr, SWITCH_SECS.iter().position(|&v| v == c.switch_secs).unwrap_or(0), p);
+    note(t("switch_note"), 0, 152, PAGE_W, 40, p);
+    check(ID_ANIM, t("chk_anim"), 0, 210, PAGE_W, c.anim, p);
+
+    // 6 Calculator
+    let p = 6;
     check(ID_C_ON, t("chk_calc"), 0, 0, PAGE_W, c.calc_on, p);
     label(t("lbl_transparency"), 0, 40, 160, p);
     trackbar(ID_C_TR, 170, 36, 300, 80, c.calc_transp, p);
@@ -419,8 +451,26 @@ unsafe fn build() {
     add("STATIC", &last, SS_LEFT, 0, 270, 149, PAGE_W - 270, 20, ID_VALUE, p);
     note(t("calc_note"), 0, 186, PAGE_W, 64, p);
 
-    // 6 Hotkeys
-    let p = 6;
+    // 7 News
+    let p = 7;
+    check(ID_N_ON, t("chk_news"), 0, 0, PAGE_W, c.news_on, p);
+    label(t("lbl_news_countries"), 0, 40, PAGE_W, p);
+    for (i, (_, k)) in NEWS_COUNTRIES.iter().enumerate() {
+        check(ID_N_C + i as i32, t(k), 20 + i as i32 * 170, 66, 160, c.news_countries >> i & 1 == 1, p);
+    }
+    label(t("lbl_news_lang"), 0, 112, 200, p);
+    combo(ID_N_LANG, 210, 109, 240, &["English", "Latviešu", "Українська"], c.news_lang.min(2) as usize, p);
+    label(t("lbl_transparency"), 0, 154, 160, p);
+    trackbar(ID_N_TR, 170, 150, 300, 80, c.news_transp, p);
+    add("STATIC", "", SS_LEFT, 0, 480, 154, 60, 20, ID_N_TR_PCT, p);
+    label(t("lbl_size"), 0, 194, 160, p);
+    trackbar_from(ID_N_SIZE, 170, 190, 300, MIN_SIZE, MAX_SIZE, c.news_size, p);
+    add("STATIC", "", SS_LEFT, 0, 480, 194, 60, 20, ID_N_SIZE_PCT, p);
+    note(t("size_note"), 0, 224, PAGE_W, 20, p);
+    note(t("news_note"), 0, 258, PAGE_W, 80, p);
+
+    // 8 Hotkeys
+    let p = 8;
     note(t("hk_hint"), 0, 0, PAGE_W, 36, p);
     for (i, k) in HOTKEYS.iter().enumerate() {
         let y = 50 + i as i32 * 40;
@@ -430,8 +480,8 @@ unsafe fn build() {
     let warn = HK_WARN.with(|h| h.borrow().clone());
     add("STATIC", &warn, SS_LEFT, 0, 0, 216, PAGE_W, 44, ID_WARN, p);
 
-    // 7 Updates
-    let p = 7;
+    // 9 Updates
+    let p = 9;
     label(t("lbl_update_mode"), 0, 0, 230, p);
     combo(ID_UPD, 240, 0, 290, &[t("upd_ask"), t("upd_auto"), t("upd_off")], c.update_mode, p);
     label(t("lbl_version"), 0, 44, 230, p);
@@ -446,8 +496,8 @@ unsafe fn build() {
     add("STATIC", &um, SS_LEFT, 0, 212, 154, PAGE_W - 212, 40, ID_UPD_MSG, p);
     note(t("upd_source"), 0, 200, PAGE_W, 60, p);
 
-    // 8 About
-    let p = 8;
+    // 10 About
+    let p = 10;
     add("STATIC", &t("about_text").replace("{v}", crate::updater::VERSION), SS_LEFT, 0, 0, 0, PAGE_W, 176, 0, p);
     add("STATIC", &format!("{}\n{}", crate::config::ini_path().display(), crate::util::local_dir().join("wallpapers.log").display()),
         SS_LEFT, 0, 0, 178, PAGE_W, 40, ID_NOTE, p);
@@ -487,6 +537,14 @@ unsafe fn update_enables() {
     for id in [ID_COUNTRY, ID_CITY, ID_FIND] {
         enable(id, man);
     }
+    let p2 = checked(ID_P2_ON);
+    for id in [ID_COUNTRY2, ID_CITY2, ID_FIND2, ID_SWITCH] {
+        enable(id, p2);
+    }
+    for i in 0..NEWS_COUNTRIES.len() as i32 {
+        enable(ID_N_C + i, checked(ID_N_ON));
+    }
+    enable(ID_N_LANG, checked(ID_N_ON));
     enable(ID_DAYS, cursel(ID_VIEW) == 0);
     for i in 0..HOTKEYS.len() as i32 {
         enable(ID_HK + i, checked(ID_HK_ON + i));
@@ -503,13 +561,15 @@ unsafe fn update_values() {
     set_text(item(ID_C_TR_PCT), &format!("{} %", tbpos(ID_C_TR)));
     set_text(item(ID_W_SIZE_PCT), &format!("{} %", tbpos(ID_W_SIZE)));
     set_text(item(ID_C_SIZE_PCT), &format!("{} %", tbpos(ID_C_SIZE)));
+    set_text(item(ID_N_TR_PCT), &format!("{} %", tbpos(ID_N_TR)));
+    set_text(item(ID_N_SIZE_PCT), &format!("{} %", tbpos(ID_N_SIZE)));
 }
 
 /// Reads every control into a Settings value.
 unsafe fn collect() -> Settings {
     let mut c = cfg();
     c.lang = Lang::ALL[cursel(ID_LANG).min(3)];
-    c.dark = cursel(ID_THEME) == 0;
+    c.theme = cursel(ID_THEME).min(2) as u32;
     c.interval = cursel(ID_INTERVAL);
     c.fit = cursel(ID_FIT);
     c.autostart = checked(ID_AUTOSTART);
@@ -546,6 +606,16 @@ unsafe fn collect() -> Settings {
     c.weather_size = tbpos(ID_W_SIZE).clamp(MIN_SIZE, MAX_SIZE);
     c.dim = checked(ID_DIM);
     c.click_through = checked(ID_CLICK);
+    c.loc2_on = checked(ID_P2_ON);
+    c.loc2_country = cursel(ID_COUNTRY2);
+    c.loc2_city = txt(ID_CITY2);
+    c.switch_secs = SWITCH_SECS[cursel(ID_SWITCH).min(SWITCH_SECS.len() - 1)];
+    c.anim = checked(ID_ANIM);
+    c.news_on = checked(ID_N_ON);
+    c.news_countries = (0..NEWS_COUNTRIES.len()).fold(0u32, |a, i| a | (checked(ID_N_C + i as i32) as u32) << i);
+    c.news_lang = cursel(ID_N_LANG).min(2) as u32;
+    c.news_transp = tbpos(ID_N_TR);
+    c.news_size = tbpos(ID_N_SIZE).clamp(MIN_SIZE, MAX_SIZE);
     c.calc_on = checked(ID_C_ON);
     c.calc_transp = tbpos(ID_C_TR);
     c.calc_size = tbpos(ID_C_SIZE).clamp(MIN_SIZE, MAX_SIZE);
@@ -578,11 +648,18 @@ unsafe fn on_change() {
 fn look(c: &Settings) -> impl PartialEq {
     ((c.fit, c.monitors_on, c.monitors_span, c.weather_on, c.weather_on_picture, c.dim, c.calc_on, c.weather_transp),
      (c.weather_size, c.calc_size),
-     (c.dark, c.lang, c.fahrenheit, c.daynight, c.days, c.weather_pos, c.calc_pos))
+     (c.theme, c.lang, c.fahrenheit, c.daynight, c.days, c.weather_pos, c.calc_pos),
+     (c.loc2_on, c.news_on, c.news_size, c.news_pos))
 }
 
 fn place(c: &Settings) -> impl PartialEq {
-    (c.weather_on, c.loc_auto, c.place_name.clone(), c.lat.to_bits(), c.lon.to_bits())
+    (c.weather_on, c.loc_auto, c.place_name.clone(), c.lat.to_bits(), c.lon.to_bits(),
+     (c.loc2_on, c.loc2_place.clone(), c.loc2_lat.to_bits(), c.loc2_lon.to_bits()))
+}
+
+/// What decides which headlines are read.
+fn news_key(c: &Settings) -> impl PartialEq {
+    (c.news_on, c.news_countries, c.news_lang)
 }
 
 unsafe fn save() {
@@ -592,6 +669,9 @@ unsafe fn save() {
     crate::wallpaper::set_autostart(c.autostart);
     if c.interval != old.interval {
         crate::commit(|x| x.next_change = crate::util::now() + x.interval_secs());
+    }
+    if news_key(&c) != news_key(&old) {
+        crate::refresh_news();
     }
     if place(&c) != place(&old) {
         crate::refresh_weather();
@@ -610,7 +690,7 @@ unsafe fn save() {
         msgbox(wnd(), &format!("{} {list}", t("hk_conflict")), t("app_title"), MB_ICONWARNING);
         // keep the window open on the Hotkeys page so the user can pick another combination
         SNAPSHOT.with(|s| *s.borrow_mut() = Some(cfg()));
-        PAGE.with(|p| p.set(6));
+        PAGE.with(|p| p.set(8));
         build();
         return;
     }
@@ -652,9 +732,14 @@ pub unsafe fn refresh_stats() {
     }
 }
 
+fn place_text2(c: &Settings) -> String {
+    format!("{} {} ({:.2}, {:.2})", t("place_now"), c.loc2_place, c.loc2_lat, c.loc2_lon)
+}
+
 pub unsafe fn refresh_place() {
     if is_open() {
         set_text(item(ID_PLACE_NOW), &place_text(&cfg()));
+        set_text(item(ID_PLACE_NOW2), &place_text2(&cfg()));
     }
 }
 
@@ -669,22 +754,29 @@ pub unsafe fn update_result(msg: Option<String>) {
     }
 }
 
-unsafe fn choose_place(p: &Place) {
+unsafe fn choose_place(p: &Place, which: u8) {
     let (name, lat, lon) = (p.name.clone(), p.lat, p.lon);
     let mut c = cfg();
-    c.place_name = name.clone();
-    c.lat = lat;
-    c.lon = lon;
+    if which == 1 {
+        c.loc2_place = name;
+        c.loc2_lat = lat;
+        c.loc2_lon = lon;
+    } else {
+        c.place_name = name;
+        c.lat = lat;
+        c.lon = lon;
+    }
     set_cfg(c);
     refresh_place();
 }
 
 /// Answer of the place search: one place is taken at once, several are offered in a menu.
-pub unsafe fn places(r: Result<Vec<Place>, String>) {
+pub unsafe fn places(r: Result<Vec<Place>, String>, which: u8) {
     if !is_open() {
         return;
     }
-    EnableWindow(item(ID_FIND), 1);
+    let find_id = if which == 1 { ID_FIND2 } else { ID_FIND };
+    EnableWindow(item(find_id), 1);
     let list = match r {
         Ok(l) => l,
         Err(e) => {
@@ -696,7 +788,7 @@ pub unsafe fn places(r: Result<Vec<Place>, String>) {
         0 => {
             msgbox(wnd(), t("find_none"), t("app_title"), MB_ICONINFORMATION);
         }
-        1 => choose_place(&list[0]),
+        1 => choose_place(&list[0], which),
         _ => {
             let m = CreatePopupMenu();
             for (i, p) in list.iter().enumerate().take(10) {
@@ -704,24 +796,25 @@ pub unsafe fn places(r: Result<Vec<Place>, String>) {
                 AppendMenuW(m, MF_STRING, i + 1, s_.as_ptr());
             }
             let mut r: RECT = std::mem::zeroed();
-            GetWindowRect(item(ID_FIND), &mut r);
+            GetWindowRect(item(find_id), &mut r);
             let cmd = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTALIGN, r.right, r.bottom, 0, wnd(), null());
             DestroyMenu(m);
             if cmd > 0 {
-                choose_place(&list[cmd as usize - 1]);
+                choose_place(&list[cmd as usize - 1], which);
             }
         }
     }
 }
 
-unsafe fn find() {
-    let name = txt(ID_CITY);
+unsafe fn find(which: u8) {
+    let (city_id, country_id, find_id) = if which == 1 { (ID_CITY2, ID_COUNTRY2, ID_FIND2) } else { (ID_CITY, ID_COUNTRY, ID_FIND) };
+    let name = txt(city_id);
     if name.trim().is_empty() {
         return;
     }
-    let cc = COUNTRY_CODES[cursel(ID_COUNTRY).min(COUNTRY_CODES.len() - 1)];
-    EnableWindow(item(ID_FIND), 0);
-    crate::find_place(&name, cc);
+    let cc = COUNTRY_CODES[cursel(country_id).min(COUNTRY_CODES.len() - 1)];
+    EnableWindow(item(find_id), 0);
+    crate::find_place(&name, cc, which);
 }
 
 /// Folder picker (classic Windows folder dialog).
@@ -780,7 +873,7 @@ unsafe extern "system" fn proc_(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
             let col = match id {
                 ID_NOTE => NOTE,
                 ID_WARN => rgb(196, 43, 28),
-                ID_VALUE | ID_LASTCHECK | ID_W_TR_PCT | ID_C_TR_PCT | ID_W_SIZE_PCT | ID_C_SIZE_PCT | ID_PLACE_NOW | ID_UPD_MSG | ID_STATS => ACCENT,
+                ID_VALUE | ID_LASTCHECK | ID_W_TR_PCT | ID_C_TR_PCT | ID_W_SIZE_PCT | ID_C_SIZE_PCT | ID_PLACE_NOW | ID_PLACE_NOW2 | ID_N_TR_PCT | ID_N_SIZE_PCT | ID_UPD_MSG | ID_STATS => ACCENT,
                 x if (ID_CAT_PCT..ID_CAT_PCT + 20).contains(&x) => ACCENT,
                 _ => TEXT,
             };
@@ -822,7 +915,8 @@ unsafe extern "system" fn proc_(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
                     let sel = SendMessageW(item(ID_NAV), LB_GETCURSEL, 0, 0).max(0) as usize;
                     show_page(sel);
                 }
-                1 /* IDOK, Enter */ if GetFocus() == item(ID_CITY) => find(),
+                1 /* IDOK, Enter */ if GetFocus() == item(ID_CITY) => find(0),
+                1 if GetFocus() == item(ID_CITY2) => find(1),
                 ID_SAVE | 1 /* IDOK, Enter */ => save(),
                 ID_CLOSE | 2 /* IDCANCEL, Esc */ => discard(),
                 ID_BROWSE => {
@@ -836,7 +930,8 @@ unsafe extern "system" fn proc_(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
                     }
                 }
                 ID_OPENF => crate::open_folder(&crate::expand_folder(&txt(ID_FOLDER))),
-                ID_FIND => find(),
+                ID_FIND => find(0),
+                ID_FIND2 => find(1),
                 ID_CHECK => {
                     // the address typed in the box is used at once (saved with Save)
                     on_change();

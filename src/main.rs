@@ -9,6 +9,7 @@ mod compose;
 mod config;
 mod i18n;
 mod library;
+mod news;
 #[macro_use]
 mod log;
 mod secret;
@@ -20,6 +21,8 @@ mod weather;
 mod calc_widget;
 #[cfg(windows)]
 mod menu;
+#[cfg(windows)]
+mod news_widget;
 #[cfg(windows)]
 mod net;
 #[cfg(windows)]
@@ -57,7 +60,7 @@ mod app {
     use crate::ui::*;
     use crate::util::{expand_env, now};
     use crate::worker::{self, Event, Job};
-    use crate::{calc_widget, preview, settings, updater, wallpaper, widgets};
+    use crate::{calc_widget, news_widget, preview, settings, updater, wallpaper, widgets};
     use std::cell::{Cell, RefCell};
     use std::path::{Path, PathBuf};
     use std::ptr::{null, null_mut};
@@ -82,6 +85,7 @@ mod app {
     const ARG_PREVIEW: usize = 4;
     const RETRY_SECS: i64 = 15 * 60;
     const WEATHER_SECS: i64 = 30 * 60;
+    const NEWS_SECS: i64 = 20 * 60;
 
     thread_local! {
         static SETTINGS: RefCell<Settings> = RefCell::new(Settings::default());
@@ -94,6 +98,7 @@ mod app {
         static HIST_POS: Cell<usize> = const { Cell::new(usize::MAX) };
         static BUSY: Cell<bool> = const { Cell::new(false) };
         static LAST_WEATHER: Cell<i64> = const { Cell::new(0) };
+        static LAST_NEWS: Cell<i64> = const { Cell::new(0) };
         static STARTED: Cell<i64> = const { Cell::new(0) };
         static AUTO_PLACE: RefCell<String> = const { RefCell::new(String::new()) };
     }
@@ -171,6 +176,7 @@ mod app {
         unsafe {
             widgets::apply();
             calc_widget::apply();
+            news_widget::apply();
             preview::refresh();
             tray(NIM_MODIFY, None);
         }
@@ -221,8 +227,16 @@ mod app {
         }
     }
 
-    pub fn find_place(name: &str, country: &str) {
-        send(Job::Find { name: name.to_string(), country: country.to_string(), lang: cfg().lang.code().to_string() });
+    pub fn refresh_news() {
+        let c = cfg();
+        if c.news_on {
+            LAST_NEWS.with(|l| l.set(now()));
+            send(Job::News { cfg: c });
+        }
+    }
+
+    pub fn find_place(name: &str, country: &str, which: u8) {
+        send(Job::Find { name: name.to_string(), country: country.to_string(), lang: cfg().lang.code().to_string(), which });
     }
 
     pub fn check_update(manual: bool) {
@@ -524,7 +538,7 @@ mod app {
                 apply_live();
                 settings::refresh();
                 let c = cfg();
-                if c.weather_on && widgets::data().is_none() {
+                if c.weather_on && widgets::data_of(0).is_none() {
                     refresh_weather();
                 }
                 if c.weather_on_picture {
@@ -534,6 +548,12 @@ mod app {
             CMD_SHOW_CALC => {
                 commit(|c| c.calc_on = !c.calc_on);
                 apply_live();
+                settings::refresh();
+            }
+            CMD_SHOW_NEWS => {
+                commit(|c| c.news_on = !c.news_on);
+                apply_live();
+                refresh_news();
                 settings::refresh();
             }
             CMD_CHECK_UPDATE => check_update(true),
@@ -554,6 +574,9 @@ mod app {
         }
         if c.weather_on && t_ - LAST_WEATHER.with(|l| l.get()) >= WEATHER_SECS {
             refresh_weather();
+        }
+        if c.news_on && t_ - LAST_NEWS.with(|l| l.get()) >= NEWS_SECS {
+            refresh_news();
         }
         if t_ - c.last_cleanup >= 24 * 3600 {
             cleanup();
@@ -603,6 +626,8 @@ mod app {
                     recompose();
                 }
             }
+            Event::News(v) => news_widget::set_items(v),
+            Event::Weather2(wd) => widgets::set_data2(Some(wd)),
             Event::WeatherFailed(e) => {
                 logln!("weather: {e}");
                 // keep the last data; try again in 15 minutes
@@ -612,7 +637,7 @@ mod app {
                 AUTO_PLACE.with(|a| *a.borrow_mut() = p.name.clone());
                 settings::refresh_place();
             }
-            Event::Places(r) => settings::places(r),
+            Event::Places(r, which) => settings::places(r, which),
             Event::UpdateNotSet => settings::update_result(Some(t("upd_not_set").to_string())),
             Event::UpdateNone => settings::update_result(Some(t("upd_none").to_string())),
             Event::UpdateError(e) => settings::update_result(Some(format!("{} {e}", t("upd_error")))),
@@ -791,8 +816,11 @@ mod app {
         WORKER.with(|w_| *w_.borrow_mut() = Some(worker::start(main as usize)));
 
         widgets::set_data(worker::load_weather_cache());
+        widgets::set_data2(worker::load_weather_cache2());
         widgets::create();
         calc_widget::create();
+        news_widget::set_items(worker::load_news_cache());
+        news_widget::create();
         tray(NIM_ADD, None);
         let failed = register_hotkeys();
         if is_wine() || arg == ARG_PREVIEW {
@@ -811,6 +839,7 @@ mod app {
             next_picture(true);
         }
         refresh_weather();
+        refresh_news();
         SetTimer(main, TIMER_START, 3000, None);
         SetTimer(main, TIMER_TICK, 60_000, None);
 

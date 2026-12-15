@@ -295,6 +295,12 @@ pub fn stability_request(prompt: &str, key: &str) -> (String, Headers, Vec<u8>) 
     )
 }
 
+/// Smallest usable size of a picture: pictures from the internet must be about Full HD (1920×1080, a little
+/// less is allowed), otherwise they look blurry on the desktop; other pictures only must not be tiny.
+pub fn big_enough(w: u32, h: u32, strict: bool) -> bool {
+    if strict { w >= 1900 && h >= 1000 } else { w >= 1000 && h >= 500 }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -374,5 +380,16 @@ mod tests {
         assert!(hd.iter().any(|(k, v)| k == "Content-Type" && v.contains("boundary=")));
         let j = r#"{"data":[{"b64_json":"aGVsbG8="}]}"#;
         assert_eq!(parse_openai(j).unwrap(), b"hello");
+    }
+
+    #[test]
+    fn resolution_minimum() {
+        assert!(big_enough(1920, 1080, true));
+        assert!(big_enough(3840, 2160, true));
+        assert!(!big_enough(1280, 720, true));
+        assert!(!big_enough(1600, 900, true));
+        assert!(!big_enough(1080, 1920, true)); // portrait
+        assert!(big_enough(1536, 1024, false));
+        assert!(!big_enough(800, 600, false));
     }
 }

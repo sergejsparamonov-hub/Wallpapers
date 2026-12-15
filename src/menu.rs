@@ -20,6 +20,7 @@ pub const CMD_CHECK_UPDATE: u32 = 109;
 pub const CMD_SETTINGS: u32 = 110;
 pub const CMD_EXIT: u32 = 111;
 pub const CMD_PREVIEW: u32 = 112;
+pub const CMD_SHOW_NEWS: u32 = 113;
 
 /// Runs a command later from the main window (safe to call from any window procedure).
 pub fn post(cmd: u32) {
@@ -70,6 +71,7 @@ pub unsafe fn main_menu(owner: HWND) {
     sep(m);
     item(m, CMD_SHOW_WEATHER, &with_key(t("menu_show_weather"), 2), c.weather_on);
     item(m, CMD_SHOW_CALC, &with_key(t("menu_show_calc"), 1), c.calc_on);
+    item(m, CMD_SHOW_NEWS, t("menu_show_news"), c.news_on);
     sep(m);
     item(m, CMD_CHECK_UPDATE, t("menu_check_update"), false);
     item(m, CMD_SETTINGS, t("menu_settings"), false);
@@ -80,9 +82,15 @@ pub unsafe fn main_menu(owner: HWND) {
 }
 
 /// Small menu on a widget: Hide + Settings.
-pub unsafe fn widget_menu(owner: HWND, weather: bool) {
+/// `kind`: 0 weather, 1 calculator, 2 news.
+pub unsafe fn widget_menu(owner: HWND, kind: u8) {
     let m = CreatePopupMenu();
-    item(m, if weather { CMD_SHOW_WEATHER } else { CMD_SHOW_CALC }, t("menu_hide"), false);
+    let cmd = match kind {
+        0 => CMD_SHOW_WEATHER,
+        1 => CMD_SHOW_CALC,
+        _ => CMD_SHOW_NEWS,
+    };
+    item(m, cmd, t("menu_hide"), false);
     sep(m);
     item(m, CMD_SETTINGS, t("menu_settings"), false);
     run(owner, m);

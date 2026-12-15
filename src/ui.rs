@@ -150,6 +150,20 @@ pub unsafe fn text(dc: HDC, s: &str, r: RECT, f: HFONT, c: COLORREF, align: u32)
     SelectObject(dc, old);
 }
 
+/// Text that wraps over several lines inside `r` (top aligned, the end cut with "…").
+pub unsafe fn text_wrap(dc: HDC, s: &str, r: RECT, f: HFONT, c: COLORREF) {
+    if s.is_empty() {
+        return;
+    }
+    let ws: Vec<u16> = s.encode_utf16().collect();
+    let old = SelectObject(dc, f);
+    SetBkMode(dc, TRANSPARENT as i32);
+    SetTextColor(dc, c);
+    let mut rr = r;
+    DrawTextW(dc, ws.as_ptr(), ws.len() as i32, &mut rr, DT_LEFT | DT_WORDBREAK | DT_NOPREFIX | DT_END_ELLIPSIS | DT_EDITCONTROL);
+    SelectObject(dc, old);
+}
+
 /// Width of a text in pixels.
 pub unsafe fn text_width(dc: HDC, s: &str, f: HFONT) -> i32 {
     if s.is_empty() {

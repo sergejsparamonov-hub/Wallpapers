@@ -59,6 +59,29 @@ pub const HOTKEYS: [&str; 4] = ["hk_next", "hk_calc", "hk_weather", "hk_like"];
 /// ISO codes of the countries in the weather country list (same order as the list).
 pub const COUNTRY_CODES: [&str; 8] = ["LV", "LT", "EE", "UA", "FI", "DE", "PL", "SE"];
 
+/// Widget themes (INI [General] Style).
+pub const THEME_DARK: u32 = 0;
+pub const THEME_LIGHT: u32 = 1;
+pub const THEME_UKRAINE: u32 = 2;
+pub const THEMES: [&str; 3] = ["dark", "light", "ukraine"];
+
+/// Seconds between the automatic switches of the two weather places (0 = only by the button).
+pub const SWITCH_SECS: [u32; 6] = [0, 5, 10, 20, 30, 60];
+
+/// News countries (bit in `news_countries`, INI code, text key). No Russian pages: see news.rs.
+pub const NEWS_COUNTRIES: [(&str, &str); 3] = [("LV", "c_lv"), ("UA", "c_ua"), ("EU", "c_world")];
+/// News languages (INI code): English, Latvian, Ukrainian. Never Russian.
+pub const NEWS_LANGS: [&str; 3] = ["en", "lv", "uk"];
+
+/// News language that goes with the program language (Russian program → English news).
+pub fn news_lang_for(l: Lang) -> usize {
+    match l {
+        Lang::Lv => 1,
+        Lang::Uk => 2,
+        _ => 0,
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Hotkey {
     pub on: bool,
@@ -92,7 +115,8 @@ impl Hotkey {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
     pub lang: Lang,
-    pub dark: bool,
+    /// THEME_DARK / THEME_LIGHT / THEME_UKRAINE
+    pub theme: u32,
     pub autostart: bool,
     pub interval: usize,
     pub fit: usize,
@@ -124,6 +148,17 @@ pub struct Settings {
     pub daynight: bool,
     pub days: u32,
     pub weather_on_picture: bool,
+    /// animated weather icons
+    pub anim: bool,
+    /// the second place (shown with a switch button on the widget)
+    pub loc2_on: bool,
+    pub loc2_country: usize,
+    pub loc2_city: String,
+    pub loc2_place: String,
+    pub loc2_lat: f64,
+    pub loc2_lon: f64,
+    /// seconds between automatic switches of the two places (0 = by the button only)
+    pub switch_secs: u32,
     pub weather_transp: u32,
     /// widget size in % of the normal size (30..200)
     pub weather_size: u32,
@@ -133,6 +168,14 @@ pub struct Settings {
     pub calc_transp: u32,
     pub calc_size: u32,
     pub calc_last: String,
+    pub news_on: bool,
+    /// bits of NEWS_COUNTRIES
+    pub news_countries: u32,
+    /// index in NEWS_LANGS
+    pub news_lang: usize,
+    pub news_transp: u32,
+    pub news_size: u32,
+    pub news_pos: (i32, i32),
     pub hotkeys: [Hotkey; 4],
     pub update_mode: usize,
     pub update_url: String,
@@ -150,7 +193,7 @@ impl Default for Settings {
     fn default() -> Self {
         Settings {
             lang: Lang::En,
-            dark: true,
+            theme: THEME_DARK,
             autostart: true,
             interval: 6,
             fit: 0,
@@ -182,6 +225,14 @@ impl Default for Settings {
             daynight: false,
             days: 5,
             weather_on_picture: false,
+            anim: true,
+            loc2_on: true,
+            loc2_country: 3,
+            loc2_city: "Odesa".into(),
+            loc2_place: "Odesa".into(),
+            loc2_lat: 46.4825,
+            loc2_lon: 30.7233,
+            switch_secs: 0,
             weather_transp: 15,
             weather_size: 50,
             dim: false,
@@ -190,6 +241,12 @@ impl Default for Settings {
             calc_transp: 10,
             calc_size: 50,
             calc_last: String::new(),
+            news_on: true,
+            news_countries: 0b011,
+            news_lang: 0,
+            news_transp: 15,
+            news_size: 80,
+            news_pos: (i32::MIN, 0),
             hotkeys: [
                 Hotkey { on: true, mods: 6, vk: b'N' },
                 Hotkey { on: true, mods: 6, vk: b'C' },
@@ -257,7 +314,7 @@ impl Settings {
         };
         sec("General", vec![
             ("Language".into(), self.lang.code().into()),
-            ("Style".into(), if self.dark { "dark" } else { "light" }.into()),
+            ("Style".into(), THEMES[self.theme.min(2) as usize].into()),
             ("StartWithWindows".into(), b(self.autostart).into()),
             ("IntervalMinutes".into(), INTERVALS[self.interval].1.to_string()),
             ("Fit".into(), ["fill", "fit", "stretch", "center"][self.fit].into()),
@@ -300,12 +357,31 @@ impl Settings {
             ("View".into(), if self.daynight { "daynight" } else { "days" }.into()),
             ("Days".into(), self.days.to_string()),
             ("Where".into(), if self.weather_on_picture { "picture" } else { "widget" }.into()),
+            ("Animated".into(), b(self.anim).into()),
             ("Transparency".into(), self.weather_transp.to_string()),
             ("Size".into(), self.weather_size.to_string()),
             // new key in 0.1.1: the old "DimUnder" (on by default in 0.1.0) is ignored, so it is off after the update
             ("Darken".into(), b(self.dim).into()),
             ("ClickThrough".into(), b(self.click_through).into()),
             ("Position".into(), format!("{},{}", self.weather_pos.0, self.weather_pos.1)),
+        ]);
+        sec("Weather2", vec![
+            ("Show".into(), b(self.loc2_on).into()),
+            ("Country".into(), COUNTRY_CODES[self.loc2_country.min(COUNTRY_CODES.len() - 1)].into()),
+            ("City".into(), self.loc2_city.clone()),
+            ("Place".into(), self.loc2_place.clone()),
+            ("Lat".into(), format!("{:.4}", self.loc2_lat)),
+            ("Lon".into(), format!("{:.4}", self.loc2_lon)),
+            ("SwitchSeconds".into(), self.switch_secs.to_string()),
+        ]);
+        let countries: Vec<&str> = NEWS_COUNTRIES.iter().enumerate().filter(|(i, _)| self.news_countries >> i & 1 == 1).map(|(_, c)| c.0).collect();
+        sec("News", vec![
+            ("Show".into(), b(self.news_on).into()),
+            ("Countries".into(), countries.join(",")),
+            ("Language".into(), NEWS_LANGS[self.news_lang.min(2)].into()),
+            ("Transparency".into(), self.news_transp.to_string()),
+            ("Size".into(), self.news_size.to_string()),
+            ("Position".into(), format!("{},{}", self.news_pos.0, self.news_pos.1)),
         ]);
         sec("Calculator", vec![
             ("Show".into(), b(self.calc_on).into()),
@@ -361,7 +437,8 @@ impl Settings {
 
         let mut s = Settings {
             lang: g("general.language").and_then(Lang::from_code).unwrap_or(d.lang),
-            dark: g("general.style").map(|v| v != "light").unwrap_or(d.dark),
+            // anything unknown (e.g. an old value) = dark
+            theme: pick("general.style", &THEMES, 0) as u32,
             autostart: gb("general.startwithwindows", d.autostart),
             interval: g("general.intervalminutes")
                 .and_then(|v| v.parse::<u32>().ok())
@@ -393,6 +470,23 @@ impl Settings {
             daynight: g("weather.view") == Some("daynight"),
             days: gu("weather.days", d.days).clamp(1, 5),
             weather_on_picture: g("weather.where") == Some("picture"),
+            anim: gb("weather.animated", d.anim),
+            loc2_on: gb("weather2.show", d.loc2_on),
+            loc2_country: pick("weather2.country", &COUNTRY_CODES, d.loc2_country),
+            loc2_city: gs("weather2.city", &d.loc2_city),
+            loc2_place: gs("weather2.place", &d.loc2_place),
+            loc2_lat: gf("weather2.lat", d.loc2_lat).clamp(-90.0, 90.0),
+            loc2_lon: gf("weather2.lon", d.loc2_lon).clamp(-180.0, 180.0),
+            switch_secs: Some(gu("weather2.switchseconds", d.switch_secs)).filter(|v| SWITCH_SECS.contains(v)).unwrap_or(d.switch_secs),
+            news_on: gb("news.show", d.news_on),
+            news_countries: g("news.countries").map(|v| {
+                NEWS_COUNTRIES.iter().enumerate().filter(|(_, c)| v.split(',').any(|x| x.trim().eq_ignore_ascii_case(c.0))).fold(0u32, |a, (i, _)| a | 1 << i)
+            }).unwrap_or(d.news_countries),
+            news_lang: g("news.language").and_then(|v| NEWS_LANGS.iter().position(|o| o.eq_ignore_ascii_case(v)))
+                .unwrap_or_else(|| news_lang_for(g("general.language").and_then(Lang::from_code).unwrap_or(d.lang))),
+            news_transp: gu("news.transparency", d.news_transp).min(80),
+            news_size: gu("news.size", d.news_size).clamp(30, 200),
+            news_pos: gpos("news.position"),
             weather_transp: gu("weather.transparency", d.weather_transp).min(80),
             weather_size: gu("weather.size", d.weather_size).clamp(30, 200),
             dim: gb("weather.darken", d.dim),
@@ -537,5 +631,38 @@ mod tests {
     #[test]
     fn hotkey_label() {
         assert_eq!(Hotkey { on: true, mods: 6, vk: b'N' }.label(), "Ctrl+Alt+N");
+    }
+
+    #[test]
+    fn themes_second_place_and_news_round_trip() {
+        let mut s = Settings::default();
+        assert_eq!(s.theme, THEME_DARK);
+        assert!(s.loc2_on && s.loc2_city == "Odesa" && s.news_on);
+        s.theme = THEME_UKRAINE;
+        s.anim = false;
+        s.loc2_country = 0;
+        s.loc2_city = "Riga".into();
+        s.loc2_place = "Riga, Latvija".into();
+        s.loc2_lat = 56.9496;
+        s.loc2_lon = 24.1052;
+        s.switch_secs = 10;
+        s.news_countries = 0b101;
+        s.news_lang = 2;
+        s.news_size = 90;
+        s.news_pos = (5, 6);
+        let back = Settings::from_ini(&s.to_ini());
+        assert_eq!(back, s);
+        assert!(s.to_ini().contains("Style=ukraine"));
+    }
+
+    #[test]
+    fn old_theme_and_news_language_defaults() {
+        assert_eq!(Settings::from_ini("[General]\nStyle=light").theme, THEME_LIGHT);
+        assert_eq!(Settings::from_ini("[General]\nStyle=auto").theme, THEME_DARK);
+        assert_eq!(Settings::from_ini("[General]\nLanguage=lv").news_lang, 1);
+        assert_eq!(Settings::from_ini("[General]\nLanguage=uk").news_lang, 2);
+        // there is no Russian news: a Russian program gets English
+        assert_eq!(Settings::from_ini("[General]\nLanguage=ru").news_lang, 0);
+        assert_eq!(Settings::from_ini("[Weather2]\nSwitchSeconds=7").switch_secs, Settings::default().switch_secs);
     }
 }

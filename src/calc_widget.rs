@@ -147,6 +147,7 @@ unsafe fn paint(dc: HDC, w_: i32, h_: i32) {
         let top = vr.top + (s(56) - s(px) * 5 / 4).max(0) / 2;
         text(dc, &value, RECT { top, ..vr }, f, th.text, RIGHT);
     }
+    crate::widgets::paint_flag(dc, w_, h_, &th);
     // buttons
     let hover = HOVER.with(|x| x.get());
     let down = DOWN.with(|x| x.get()).max(FLASH.with(|x| x.get()));
@@ -167,7 +168,7 @@ unsafe fn paint(dc: HDC, w_: i32, h_: i32) {
         };
         round_fill(dc, r, s(6), col);
         let label = if *label == "." { sep().to_string() } else { label.to_string() };
-        let fg = if *style == 2 { if c.dark { rgb(12, 20, 34) } else { rgb(255, 255, 255) } } else { th.text };
+        let fg = if *style == 2 { th.on_accent } else { th.text };
         let f = if *style == 1 { font(18, 600) } else { font(16, 400) };
         let ty = r.top + ((r.bottom - r.top) - s(if *style == 1 { 24 } else { 22 })) / 2;
         text(dc, &label, RECT { top: ty, ..r }, f, fg, CENTER);
@@ -277,7 +278,7 @@ pub unsafe fn apply() {
     if h.is_null() {
         return;
     }
-    let (_, r) = crate::wallpaper::widget_rects(&c);
+    let (_, r, _) = crate::wallpaper::widget_rects(&c);
     let radius = {
         let _g = widget_scale(calc_k(&c));
         s(20)
@@ -502,7 +503,7 @@ unsafe extern "system" fn proc_(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LR
             0
         }
         WM_NCRBUTTONUP | WM_RBUTTONUP => {
-            menu::widget_menu(h, false);
+            menu::widget_menu(h, 1);
             0
         }
         _ => DefWindowProcW(h, msg, wp, lp),
