@@ -459,7 +459,7 @@ unsafe fn build() {
         check(ID_N_C + i as i32, t(k), 20 + i as i32 * 170, 66, 160, c.news_countries >> i & 1 == 1, p);
     }
     label(t("lbl_news_lang"), 0, 112, 200, p);
-    combo(ID_N_LANG, 210, 109, 240, &["English", "Latviešu", "Українська"], c.news_lang.min(2) as usize, p);
+    combo(ID_N_LANG, 210, 109, 240, &["English", "Latviešu", "Українська"], c.news_lang.min(2), p);
     label(t("lbl_transparency"), 0, 154, 160, p);
     trackbar(ID_N_TR, 170, 150, 300, 80, c.news_transp, p);
     add("STATIC", "", SS_LEFT, 0, 480, 154, 60, 20, ID_N_TR_PCT, p);
@@ -613,7 +613,7 @@ unsafe fn collect() -> Settings {
     c.anim = checked(ID_ANIM);
     c.news_on = checked(ID_N_ON);
     c.news_countries = (0..NEWS_COUNTRIES.len()).fold(0u32, |a, i| a | (checked(ID_N_C + i as i32) as u32) << i);
-    c.news_lang = cursel(ID_N_LANG).min(2) as u32;
+    c.news_lang = cursel(ID_N_LANG).min(2);
     c.news_transp = tbpos(ID_N_TR);
     c.news_size = tbpos(ID_N_SIZE).clamp(MIN_SIZE, MAX_SIZE);
     c.calc_on = checked(ID_C_ON);
