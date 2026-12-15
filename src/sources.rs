@@ -21,6 +21,25 @@ pub struct Found {
     pub place: String,
     /// GPS position (latitude, longitude) when the source knows it
     pub geo: Option<(f64, f64)>,
+    /// day when the picture was uploaded, "YYYY-MM-DD" (empty = unknown)
+    pub created: String,
+}
+
+/// True when the text names a year (1900–2099) other than `year`, e.g. "Happy New Year 2015".
+pub fn has_other_year(text: &str, year: u32) -> bool {
+    let b = text.as_bytes();
+    let mut i = 0;
+    while i + 4 <= b.len() {
+        let is_year = b[i..i + 4].iter().all(u8::is_ascii_digit)
+            && (b[i] == b'1' && b[i + 1] == b'9' || b[i] == b'2' && b[i + 1] == b'0')
+            && (i == 0 || !b[i - 1].is_ascii_digit())
+            && (i + 4 == b.len() || !b[i + 4].is_ascii_digit());
+        if is_year && text[i..i + 4].parse::<u32>().ok() != Some(year) {
+            return true;
+        }
+        i += 1;
+    }
+    false
 }
 
 /// Bing "copyright": "Place, Country (© Author/Agency)" → (place, author).
@@ -88,6 +107,14 @@ pub fn wallhaven_url(query: &str, min_w: u32, min_h: u32, seed: u64) -> String {
     )
 }
 
+/// Newest pictures first (no random seed): for categories that want only fresh pictures.
+pub fn wallhaven_new_url(query: &str, min_w: u32, min_h: u32) -> String {
+    format!(
+        "https://wallhaven.cc/api/v1/search?q={}&categories=100&purity=100&atleast={min_w}x{min_h}&ratios=landscape&sorting=date_added&order=desc",
+        url_encode(query)
+    )
+}
+
 pub fn parse_wallhaven(json: &str) -> Vec<Found> {
     let v = parse(json);
     let mut out = Vec::new();
@@ -102,6 +129,7 @@ pub fn parse_wallhaven(json: &str) -> Vec<Found> {
             url: path.to_string(),
             author: "wallhaven.cc".into(),
             page: d["url"].as_str().unwrap_or("").to_string(),
+            created: text(&d["created_at"]).chars().take(10).collect(),
             ..Default::default()
         });
     }
@@ -175,6 +203,7 @@ pub fn parse_unsplash(json: &str, width: u32, key: &str) -> Vec<Found> {
         title = text(&v["alt_description"]);
     }
     vec![Found {
+        created: text(&v["created_at"]).chars().take(10).collect(),
         title,
         place,
         geo,
@@ -282,6 +311,24 @@ mod tests {
         assert_eq!(parse_wallhaven_tags(r#"{"data":{"tags":[{"name":"mountain"},{"name":"lake"}]}}"#), "mountain, lake");
         assert_eq!(f[0].url, "https://www.bing.com/th?id=OHR.SnowyOwl_EN-US123_UHD.jpg");
         assert!(bing_url("lv").ends_with("mkt=lv-LV"));
+    }
+
+    #[test]
+    fn other_years() {
+        assert!(has_other_year("Happy New Year 2015", 2027));
+        assert!(has_other_year("fireworks, 2025, night", 2027));
+        assert!(has_other_year("new year 2026", 2027));
+        assert!(!has_other_year("New Year 2027, snow", 2027));
+        assert!(!has_other_year("fireworks, city, 4000x3000, id 120250", 2027));
+        assert!(!has_other_year("", 2027));
+        assert!(has_other_year("2027 and 1999", 2027));
+    }
+
+    #[test]
+    fn wallhaven_dates() {
+        let j = r#"{"data":[{"id":"a","path":"https://w/a.jpg","url":"https://wallhaven.cc/w/a","purity":"sfw","created_at":"2026-12-02 10:11:12"}]}"#;
+        assert_eq!(parse_wallhaven(j)[0].created, "2026-12-02");
+        assert!(wallhaven_new_url("new year", 1920, 1080).contains("sorting=date_added&order=desc"));
     }
 
     #[test]

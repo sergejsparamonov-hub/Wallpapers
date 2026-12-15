@@ -5,7 +5,7 @@ use crate::config::{self, Settings, CATEGORIES, CATEGORY_QUERY, CAT_OWN, CAT_SPA
 use crate::library::{Disliked, Library, Meta};
 use crate::sources::{self, Found};
 use crate::updater::{self, Latest};
-use crate::util::{expand_env, local_dir, now, Rng};
+use crate::util::{date_str, expand_env, local_dir, now, Rng};
 use crate::weather::{self, Place, Weather};
 use crate::{net, wallpaper};
 use image::DynamicImage;
@@ -296,25 +296,65 @@ fn pick_new(st: &mut State, lib: &Library, dis: &Disliked, source: &str, list: V
     Ok(fresh[i].clone())
 }
 
+/// For categories with a "fresh" rule (New Year 2027): drops pictures of other years ("Happy New Year 2015")
+/// and, when the source tells the upload day, pictures older than `days`.
+fn fresh_only(list: Vec<Found>, days: u32) -> Vec<Found> {
+    if days == 0 {
+        return list;
+    }
+    let cutoff = date_str(now() - days as i64 * 86_400);
+    list.into_iter()
+        .filter(|f| (f.created.is_empty() || f.created >= cutoff) && !sources::has_other_year(&f.title, config::NEW_YEAR))
+        .collect()
+}
+
+/// Wallhaven for a "fresh" category: the newest pictures only, and none whose tags name another year.
+fn wallhaven_fresh(st: &mut State, lib: &Library, dis: &Disliked, query: &str, (w, h): (u32, u32), days: u32) -> Result<Found, String> {
+    let mut list = fresh_only(sources::parse_wallhaven(&net::get_text(&sources::wallhaven_new_url(query, w, h), &[])?), days);
+    if list.is_empty() && w > 1920 {
+        list = fresh_only(sources::parse_wallhaven(&net::get_text(&sources::wallhaven_new_url(query, 1920, 1080), &[])?), days);
+    }
+    // the tags of a picture need one more request: look at a few pictures only
+    for _ in 0..6 {
+        let mut f = pick_new(st, lib, dis, "wallhaven", list.clone())?;
+        if let Ok(j) = net::get_text(&sources::wallhaven_info_url(&f.id), &[]) {
+            f.title = sources::parse_wallhaven_tags(&j);
+            if sources::has_other_year(&f.title, config::NEW_YEAR) {
+                logln!("wallhaven {}: tags name another year ({}), skipped", f.id, f.title);
+                list.retain(|x| x.id != f.id);
+                continue;
+            }
+        }
+        return Ok(f);
+    }
+    Err("no new pictures".into())
+}
+
 fn fetch(st: &mut State, c: &Settings, lib: &Library, src: usize, cat: usize, cat_key: &str, query: &str) -> Result<(PathBuf, Meta), String> {
     let dis = disliked();
     let (w, h) = wanted_size(c);
     let lang = c.lang.code();
+    let fresh_days = config::CATEGORY_FRESH_DAYS.get(cat).copied().unwrap_or(0);
     let (name, found, data, prompt): (&str, Found, Option<Vec<u8>>, Option<String>) = match src {
         config::SRC_BING => {
             let list = sources::parse_bing(&net::get_text(&sources::bing_url(lang), &[])?);
             ("bing", pick_new(st, lib, &dis, "bing", list)?, None, None)
         }
         config::SRC_WALLHAVEN => {
-            let mut list = sources::parse_wallhaven(&net::get_text(&sources::wallhaven_url(query, w, h, st.rng.next()), &[])?);
-            if list.is_empty() && w > 1920 {
-                list = sources::parse_wallhaven(&net::get_text(&sources::wallhaven_url(query, 1920, 1080, st.rng.next()), &[])?);
-            }
-            let mut f = pick_new(st, lib, &dis, "wallhaven", list)?;
-            // the search answer has no tags: ask for the details of this one picture (not important if it fails)
-            if let Ok(j) = net::get_text(&sources::wallhaven_info_url(&f.id), &[]) {
-                f.title = sources::parse_wallhaven_tags(&j);
-            }
+            let f = if fresh_days > 0 {
+                wallhaven_fresh(st, lib, &dis, query, (w, h), fresh_days)?
+            } else {
+                let mut list = sources::parse_wallhaven(&net::get_text(&sources::wallhaven_url(query, w, h, st.rng.next()), &[])?);
+                if list.is_empty() && w > 1920 {
+                    list = sources::parse_wallhaven(&net::get_text(&sources::wallhaven_url(query, 1920, 1080, st.rng.next()), &[])?);
+                }
+                let mut f = pick_new(st, lib, &dis, "wallhaven", list)?;
+                // the search answer has no tags: ask for the details of this one picture (not important if it fails)
+                if let Ok(j) = net::get_text(&sources::wallhaven_info_url(&f.id), &[]) {
+                    f.title = sources::parse_wallhaven_tags(&j);
+                }
+                f
+            };
             ("wallhaven", f, None, None)
         }
         config::SRC_NASA => {
@@ -324,11 +364,12 @@ fn fetch(st: &mut State, c: &Settings, lib: &Library, src: usize, cat: usize, ca
         config::SRC_UNSPLASH => {
             let (url, hd) = sources::unsplash_request(query, &c.unsplash_key);
             let list = sources::parse_unsplash(&net::get_text(&url, &hd)?, w, &c.unsplash_key);
+            let list = fresh_only(list, fresh_days);
             ("unsplash", pick_new(st, lib, &dis, "unsplash", list)?, None, None)
         }
         config::SRC_PEXELS => {
             let (url, hd) = sources::pexels_request(query, &c.pexels_key, 1 + st.rng.below(5));
-            let list = sources::parse_pexels(&net::get_text(&url, &hd)?);
+            let list = fresh_only(sources::parse_pexels(&net::get_text(&url, &hd)?), fresh_days);
             ("pexels", pick_new(st, lib, &dis, "pexels", list)?, None, None)
         }
         config::SRC_LOCAL => {

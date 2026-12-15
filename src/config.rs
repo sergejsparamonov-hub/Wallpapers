@@ -30,6 +30,13 @@ pub const CATEGORY_AI_EXTRA: [&str; NCAT] = [
     "celebration 2027, festive lights, snow, midnight", "over a city at night, colorful sky",
 ];
 
+/// The year of the category "New Year ..." (the name is in i18n: cat_newyear).
+pub const NEW_YEAR: u32 = 2027;
+
+/// Only pictures uploaded in the last N days (0 = any age). For "New Year 2027" the old pictures
+/// (and posters of earlier years) are not wanted.
+pub const CATEGORY_FRESH_DAYS: [u32; NCAT] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 120, 0];
+
 /// Where updates come from: <this>/latest.json and latest.json.sig of the newest GitHub release.
 pub const DEFAULT_UPDATE_URL: &str = "https://github.com/sergejsparamonov-hub/Wallpapers/releases/latest/download";
 
