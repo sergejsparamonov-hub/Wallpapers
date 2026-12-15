@@ -1,21 +1,11 @@
 # Changelog
 
 ## 0.1.4 — 2026-12-15 — New Year 2027 without old years, Ukrainian theme, news, two places
-- The category "New Year 2027" no longer brings pictures of earlier years (2015 … 2026):
-  - Wallhaven: only pictures uploaded in the last 120 days (newest first), and pictures whose tags name another year
-    are skipped.
-  - Unsplash / Pexels: pictures whose description names another year are skipped (Unsplash also by upload day).
-  - Other categories work as before. When there are not enough fresh pictures, the next source is used (e.g. AI pictures).
-- New theme "Ukraine" (blue background, yellow accent and a yellow stripe at the bottom of every widget).
-  The theme list is now Dark / Light / Ukraine.
-- Pictures from the internet must be at least about Full HD (1900×1000). Smaller ones are skipped and the next one is
-  tried (before, anything from 1000×500 was accepted). Your own folder and AI pictures are not checked.
-- Weather widget: animated icons (turning sun, drifting clouds, falling rain and snow, lightning, twinkling stars; can be
-  switched off in Settings → Second place) and a second place (default: Odesa, Ukraine; the first one stays the default,
-  e.g. Riga). The animated >> arrow in the widget switches the place, or it switches automatically every 5 … 60 seconds.
-- New news widget (show / hide like the others, also in the tray menu and in Settings → News): the newest 5 headlines
-  of the chosen countries (Latvia, Ukraine, Europe and the world) in English, Latvian or Ukrainian. A click on a headline
-  opens the page. Sources: delfi.lv, lsm.lv, pravda.com.ua, ukrinform, Kyiv Independent, Euronews. There are no Russian pages.
+- The category "New Year 2027" no longer brings pictures of earlier years (2015 … 2026): Wallhaven: only pictures uploaded in the last 120 days (newest first), and pictures whose tags name another year are skipped. Unsplash / Pexels: pictures whose description names another year are skipped (Unsplash also by upload day). Other categories work as before. When there are not enough fresh pictures, the next source is used (e.g. AI pictures).
+- New theme "Ukraine" (blue background, yellow accent and a yellow stripe at the bottom of every widget). The theme list is now Dark / Light / Ukraine.
+- Pictures from the internet must be at least about Full HD (1900×1000). Smaller ones are skipped and the next one is tried (before, anything from 1000×500 was accepted). Your own folder and AI pictures are not checked.
+- Weather widget: animated icons (turning sun, drifting clouds, falling rain and snow, lightning, twinkling stars; can be switched off in Settings → Second place) and a second place (default: Odesa, Ukraine; the first one stays the default, e.g. Riga). The animated >> arrow in the widget switches the place, or it switches automatically every 5 … 60 seconds.
+- New news widget (show / hide like the others, also in the tray menu and in Settings → News): the newest 5 headlines of the chosen countries (Latvia, Ukraine, Europe and the world) in English, Latvian or Ukrainian. A click on a headline opens the page. Sources: delfi.lv, lsm.lv, pravda.com.ua, ukrinform, Kyiv Independent, Euronews. There are no Russian pages.
 
 ## 0.1.3 — 2026-12-15 — third update key
 - A third update key is accepted, so new versions can also be released from another computer.
