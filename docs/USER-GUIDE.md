@@ -1,7 +1,7 @@
-# Wallpapers 0.1.3 — user guide
+# Wallpapers 0.1.4 — user guide
 
 ## Install
-1. Run `Wallpapers-Setup-0.1.3.exe`. No admin rights are needed; it installs only for you.
+1. Run `Wallpapers-Setup-0.1.4.exe`. No admin rights are needed; it installs only for you.
    The setup is not signed, so Windows SmartScreen may say "unknown publisher". Choose **More info → Run anyway**.
 2. Choose the language, then the folder (default `%LOCALAPPDATA%\Programs\Wallpapers`).
 3. Choose the options: **Start with Windows** (on) and **Desktop shortcut** (off).
@@ -60,7 +60,7 @@ It removes the program, shortcuts and the autostart entry, and asks before it de
   to see the made image with the weather drawn on it.
 - Under Wine the preview window opens by itself, because Wine shows no wallpaper.
 
-## Known limits of 0.1.3
+## Known limits of 0.1.4
 - Automatic location uses the internet address (approximate, city level). The Windows location service is not used yet.
 - OpenAI and Stability AI pictures need your own key and were not tested without one.
 - The setup is not code-signed.

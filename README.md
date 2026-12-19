@@ -6,7 +6,7 @@ Windows-like calculator on the desktop. 4 languages: English, Latvian, Russian, 
 How to use: [docs/USER-GUIDE.md](docs/USER-GUIDE.md) · Plan and design: [docs/PLAN.md](docs/PLAN.md) · Changes: [CHANGELOG.md](CHANGELOG.md)
 
 ## Download
-**[Wallpapers-Setup-0.1.3.exe](download/Wallpapers-Setup-0.1.3.exe)**: Windows 10/11, 64-bit. It installs for the current
+**[Wallpapers-Setup-0.1.4.exe](download/Wallpapers-Setup-0.1.4.exe)**: Windows 10/11, 64-bit. It installs for the current
 user and needs no admin rights. The SHA-256 is in [download/SHA256SUMS.txt](download/SHA256SUMS.txt).
 The setup is not code-signed, so SmartScreen may say "unknown publisher". Click **More info → Run anyway**.
 
