@@ -193,12 +193,21 @@ fn decode(path: &Path) -> Result<DynamicImage, String> {
 /// Builds and sets the wallpaper from the main picture (+ more pictures for "each monitor").
 fn apply(st: &mut State, c: &Settings, main: &Path, more: &[PathBuf]) -> Result<(), String> {
     crate::i18n::set_lang(c.lang);
-    let mut pics = vec![decode(main)?];
-    for p in more {
-        if let Ok(d) = decode(p) {
-            pics.push(d);
+    let mut c = c.clone();
+    let pics = if crate::newyear_show::active() {
+        // one holiday picture on every monitor, filling it
+        c.fit = 0;
+        vec![crate::newyear_show::picture()?]
+    } else {
+        let mut pics = vec![decode(main)?];
+        for p in more {
+            if let Ok(d) = decode(p) {
+                pics.push(d);
+            }
         }
-    }
+        pics
+    };
+    let c = &c;
     let out = wallpaper::next_output(&mut st.toggle);
     wallpaper::build_image(&pics, c, st.weather.as_ref(), &out)?;
     wallpaper::set_wallpaper(&out, wallpaper::layout(c))?;

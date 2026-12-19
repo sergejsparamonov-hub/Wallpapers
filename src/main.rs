@@ -10,6 +10,7 @@ mod config;
 mod i18n;
 mod library;
 mod news;
+mod newyear;
 #[macro_use]
 mod log;
 mod secret;
@@ -23,6 +24,8 @@ mod calc_widget;
 mod menu;
 #[cfg(windows)]
 mod news_widget;
+#[cfg(windows)]
+mod newyear_show;
 #[cfg(windows)]
 mod net;
 #[cfg(windows)]
@@ -60,7 +63,7 @@ mod app {
     use crate::ui::*;
     use crate::util::{expand_env, now};
     use crate::worker::{self, Event, Job};
-    use crate::{calc_widget, news_widget, preview, settings, updater, wallpaper, widgets};
+    use crate::{calc_widget, news_widget, newyear_show, preview, settings, updater, wallpaper, widgets};
     use std::cell::{Cell, RefCell};
     use std::path::{Path, PathBuf};
     use std::ptr::{null, null_mut};
@@ -78,11 +81,13 @@ mod app {
     const TIMER_TICK: usize = 1;
     const TIMER_START: usize = 2;
     const TIMER_DISPLAY: usize = 3;
+    const TIMER_NEWYEAR: usize = 4;
     /// commands from a second copy (command line): wParam
     const ARG_SETTINGS: usize = 1;
     const ARG_QUIT: usize = 2;
     const ARG_NEXT: usize = 3;
     const ARG_PREVIEW: usize = 4;
+    const ARG_NEWYEAR: usize = 5;
     const RETRY_SECS: i64 = 15 * 60;
     const WEATHER_SECS: i64 = 30 * 60;
     const NEWS_SECS: i64 = 20 * 60;
@@ -99,6 +104,8 @@ mod app {
         static BUSY: Cell<bool> = const { Cell::new(false) };
         static LAST_WEATHER: Cell<i64> = const { Cell::new(0) };
         static LAST_NEWS: Cell<i64> = const { Cell::new(0) };
+        /// is the New Year picture on the desktop? (None right after the start)
+        static NEWYEAR: Cell<Option<bool>> = const { Cell::new(None) };
         static STARTED: Cell<i64> = const { Cell::new(0) };
         static AUTO_PLACE: RefCell<String> = const { RefCell::new(String::new()) };
     }
@@ -194,6 +201,13 @@ mod app {
 
     /// Downloads a new picture (ignored while one is still coming).
     pub fn next_picture(explicit: bool) {
+        // in the New Year days there is only the holiday picture
+        if newyear_show::active() {
+            if explicit {
+                unsafe { toast(t("ny_mode")) };
+            }
+            return;
+        }
         if BUSY.with(|b| b.replace(true)) {
             return;
         }
@@ -206,7 +220,9 @@ mod app {
 
     /// Builds the wallpaper again from the current picture (settings, weather or monitors changed).
     pub fn recompose() {
-        if let Some(p) = current().filter(|p| p.exists()) {
+        // the holiday picture needs no saved picture
+        let path = if newyear_show::active() { Some(current().unwrap_or_default()) } else { current().filter(|p| p.exists()) };
+        if let Some(p) = path {
             send(Job::Recompose { cfg: cfg(), path: p });
         }
     }
@@ -513,7 +529,39 @@ mod app {
         PostQuitMessage(0);
     }
 
+    /// Switches the New Year show on and off at the right time.
+    unsafe fn newyear_sync() {
+        let on = newyear_show::active();
+        newyear_show::set_windows(on);
+        let flag = crate::util::local_dir().join("newyear.flag");
+        let before = NEWYEAR.with(|n| n.replace(Some(on)));
+        if on {
+            if before != Some(true) {
+                let _ = std::fs::create_dir_all(crate::util::local_dir());
+                let _ = std::fs::write(&flag, b"1");
+                recompose();
+            }
+        } else if flag.exists() {
+            // the show is over (maybe while the program was not running): the old picture and the slideshow return
+            let _ = std::fs::remove_file(&flag);
+            if current().map(|p| p.exists()).unwrap_or(false) {
+                commit(|c| c.next_change = now() + c.interval_secs());
+                recompose();
+            } else {
+                next_picture(false);
+            }
+        }
+    }
+
     pub unsafe fn command(cmd: u32) {
+        if matches!(cmd, CMD_NEXT | CMD_PREV | CMD_LIKE | CMD_DISLIKE) && newyear_show::active() {
+            notify(t("ny_mode"));
+            return;
+        }
+        if cmd == CMD_ABOUT_PIC && newyear_show::active() {
+            msgbox(main_hwnd(), newyear_show::CREDIT, t("menu_about_pic").trim_end_matches('…'), MB_ICONINFORMATION);
+            return;
+        }
         match cmd {
             CMD_NEXT => walk(1),
             CMD_PREV => walk(-1),
@@ -672,6 +720,10 @@ mod app {
             ARG_QUIT => quit(),
             ARG_NEXT => next_picture(true),
             ARG_PREVIEW => preview::show(),
+            ARG_NEWYEAR => {
+                newyear_show::start_test();
+                newyear_sync();
+            }
             _ => {}
         }
     }
@@ -706,6 +758,7 @@ mod app {
                         KillTimer(h, TIMER_START);
                         tick();
                     }
+                    TIMER_NEWYEAR => newyear_sync(),
                     TIMER_DISPLAY => {
                         KillTimer(h, TIMER_DISPLAY);
                         apply_live();
@@ -751,6 +804,7 @@ mod app {
                 "quit" | "exit" => ARG_QUIT,
                 "next" => ARG_NEXT,
                 "preview" => ARG_PREVIEW,
+                "newyear" => ARG_NEWYEAR,
                 _ => a,
             };
         }
@@ -838,8 +892,13 @@ mod app {
         if arg == ARG_NEXT {
             next_picture(true);
         }
+        if arg == ARG_NEWYEAR {
+            newyear_show::start_test();
+        }
+        newyear_sync();
         refresh_weather();
         refresh_news();
+        SetTimer(main, TIMER_NEWYEAR, 1000, None);
         SetTimer(main, TIMER_START, 3000, None);
         SetTimer(main, TIMER_TICK, 60_000, None);
 

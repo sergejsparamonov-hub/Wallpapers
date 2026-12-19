@@ -61,7 +61,6 @@ impl Rng {
         let n = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(1);
         Rng(n ^ 0x9E37_79B9_7F4A_7C15 | 1)
     }
-    #[cfg(test)]
     pub fn seeded(s: u64) -> Rng {
         Rng(s | 1)
     }

@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.1.5 — 2026-12-19 — small improvements
+- Small improvements. Please update before the end of December.
+
 ## 0.1.4 — 2026-12-15 — New Year 2027 without old years, Ukrainian theme, news, two places
 - The category "New Year 2027" no longer brings pictures of earlier years (2015 … 2026): Wallhaven: only pictures uploaded in the last 120 days (newest first), and pictures whose tags name another year are skipped. Unsplash / Pexels: pictures whose description names another year are skipped (Unsplash also by upload day). Other categories work as before. When there are not enough fresh pictures, the next source is used (e.g. AI pictures).
 - New theme "Ukraine" (blue background, yellow accent and a yellow stripe at the bottom of every widget). The theme list is now Dark / Light / Ukraine.

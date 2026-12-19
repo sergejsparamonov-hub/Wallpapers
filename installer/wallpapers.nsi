@@ -1,5 +1,5 @@
 ; Wallpapers — per-user installer (no admin rights needed).
-; Build: makensis /DVERSION=0.1.4 installer/wallpapers.nsi   (build.sh does this)
+; Build: makensis /DVERSION=0.1.5 installer/wallpapers.nsi   (build.sh does this)
 ;   Setup.exe          normal install with a language choice and pages
 ;   Setup.exe /S       silent install (used by the in-app updater), starts the app at the end
 ;   uninstall.exe /S   silent uninstall (keeps settings and pictures)

@@ -113,6 +113,7 @@ pub static TABLE: &[(&str, [&str; 4])] = &[
     ("lbl_theme", ["Widget style:", "Logrīku stils:", "Стиль виджетов:", "Стиль віджетів:"]),
     ("theme_dark", ["Dark", "Tumšs", "Тёмный", "Темний"]),
     ("theme_light", ["Light", "Gaišs", "Светлый", "Світлий"]),
+    ("ny_mode", ["New Year 2027: one holiday picture until 2 January", "Jaunais gads 2027: līdz 2. janvārim viens svētku attēls", "Новый год 2027: до 2 января одна праздничная картинка", "Новий рік 2027: до 2 січня одна святкова картинка"]),
     ("theme_ukraine", ["Ukraine", "Ukraina", "Украина", "Україна"]),
     ("tab_place2", ["Second place", "Otrā vieta", "Второе место", "Друге місце"]),
     ("tab_news", ["News", "Ziņas", "Новости", "Новини"]),

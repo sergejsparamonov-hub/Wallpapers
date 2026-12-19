@@ -501,6 +501,7 @@ unsafe fn build() {
     add("STATIC", &t("about_text").replace("{v}", crate::updater::VERSION), SS_LEFT, 0, 0, 0, PAGE_W, 176, 0, p);
     add("STATIC", &format!("{}\n{}", crate::config::ini_path().display(), crate::util::local_dir().join("wallpapers.log").display()),
         SS_LEFT, 0, 0, 178, PAGE_W, 40, ID_NOTE, p);
+    add("STATIC", crate::newyear_show::CREDIT, SS_LEFT, 0, 0, 230, PAGE_W, 40, ID_NOTE, p);
 
     BUILDING.with(|b| b.set(false));
     update_enables();
