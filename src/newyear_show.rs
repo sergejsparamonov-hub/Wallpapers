@@ -1,5 +1,5 @@
 //! New Year 2027 on the desktop: one transparent, click-through window per monitor with fireworks, snow,
-//! the greeting and the countdown, and the holiday picture used as the wallpaper in those days.
+//! the greeting (in Ukrainian) and the countdown, and the holiday picture used as the wallpaper in those days.
 
 use crate::compose::Mon;
 use crate::newyear::{self, Local, Show};
@@ -236,7 +236,7 @@ impl Screen {
         self.show.draw(buf, &mut self.drawn);
         if self.mon.primary {
             if self.title.is_none() {
-                self.title = label("Happy New Year 2027", h_ / 11, w_ / 2, h_ * 70 / 100, w_ * 9 / 10);
+                self.title = label("З Новим роком 2027!", h_ / 11, w_ / 2, h_ * 70 / 100, w_ * 9 / 10);
             }
             if let Some(l) = &self.title {
                 put(buf, w_, h_, l, (255, 214, 80), &mut self.drawn);
