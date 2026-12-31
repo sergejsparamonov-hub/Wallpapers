@@ -47,6 +47,11 @@ pub fn big_salute(t: Local) -> bool {
     (0..600).contains(&after)
 }
 
+/// The first minute and a half of 2027: he comes to say it.
+pub fn just_now(t: Local) -> bool {
+    (0..90).contains(&(t.secs() - midnight()))
+}
+
 /// Text under the title: "05:12:09" before midnight, only the seconds in the last ten.
 pub fn countdown_text(left: i64) -> String {
     if left <= 10 {
@@ -253,9 +258,12 @@ pub fn over(dst: u32, color: (u8, u8, u8), a: u32) -> u32 {
     ch(0, color.2 as u32) | ch(8, color.1 as u32) << 8 | ch(16, color.0 as u32) << 16 | alpha.min(255) << 24
 }
 
+/// A rectangle of pixels: x, y, width, height.
+pub type Area = (i32, i32, i32, i32);
+
 /// A small round dot.
 #[allow(clippy::too_many_arguments)]
-fn dot(buf: &mut [u32], w: i32, h: i32, cx: i32, cy: i32, r: i32, color: (u8, u8, u8), a: u32, drawn: &mut Vec<(i32, i32, i32, i32)>) {
+pub fn dot(buf: &mut [u32], w: i32, h: i32, cx: i32, cy: i32, r: i32, color: (u8, u8, u8), a: u32, drawn: &mut Vec<(i32, i32, i32, i32)>) {
     let r = r.max(1);
     let (x0, y0) = ((cx - r).max(0), (cy - r).max(0));
     let (x1, y1) = ((cx + r + 1).min(w), (cy + r + 1).min(h));
@@ -302,6 +310,9 @@ mod tests {
         assert_eq!(countdown_text(18_729), "05:12:09");
         assert_eq!(countdown_text(7), "7");
         assert!(big_salute(at(2027, 1, 1, 0, 0, 0)));
+        assert!(just_now(at(2027, 1, 1, 0, 1, 0)));
+        assert!(!just_now(at(2026, 12, 31, 23, 59, 59)));
+        assert!(!just_now(at(2027, 1, 1, 0, 2, 0)));
         assert!(!big_salute(at(2027, 1, 1, 0, 10, 0)));
         assert!(!big_salute(at(2026, 12, 31, 23, 59, 59)));
     }

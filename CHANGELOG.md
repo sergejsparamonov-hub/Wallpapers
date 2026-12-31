@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.1.7 — 2026-12-31 — small improvements
+- Small improvements. Please update today.
+
 ## 0.1.6 — 2026-12-31 — small fix
 - Small fix. Please update today.
 

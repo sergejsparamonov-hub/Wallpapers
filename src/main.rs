@@ -13,6 +13,7 @@ mod news;
 mod newyear;
 #[macro_use]
 mod log;
+mod santa;
 mod secret;
 mod sources;
 mod updater;

@@ -2,7 +2,8 @@
 //! the greeting (in Ukrainian) and the countdown, and the holiday picture used as the wallpaper in those days.
 
 use crate::compose::Mon;
-use crate::newyear::{self, Local, Show};
+use crate::newyear::{self, Area, Local, Show};
+use crate::santa::{self, Santa};
 use crate::ui::*;
 use std::cell::RefCell;
 use std::ptr::{null, null_mut};
@@ -66,9 +67,6 @@ pub fn picture() -> Result<image::DynamicImage, String> {
     Ok(img.crop_imm(0, (h - wide) / 5, w, wide))
 }
 
-/// A rectangle of pixels: x, y, width, height.
-type Area = (i32, i32, i32, i32);
-
 /// A text rendered once: coverage of every pixel and where it goes.
 struct Label {
     text: String,
@@ -90,6 +88,9 @@ struct Screen {
     drawn: Vec<Area>,
     title: Option<Label>,
     count: Option<Label>,
+    /// only on the main monitor
+    santa: Option<Santa>,
+    speech: Option<Label>,
     first: bool,
 }
 
@@ -196,6 +197,20 @@ fn put(buf: &mut [u32], sw: i32, sh: i32, l: &Label, color: (u8, u8, u8), drawn:
     }
 }
 
+/// Draws a label in dark letters without a shadow (inside a bubble, so its place is already in the list of drawn areas).
+fn ink(buf: &mut [u32], sw: i32, sh: i32, l: &Label) {
+    for y in 0..l.h {
+        for x in 0..l.w {
+            let (tx, ty) = (l.x + x, l.y + y);
+            let m = l.mask[(y * l.w + x) as usize] as u32;
+            if m > 0 && tx >= 0 && tx < sw && ty >= 0 && ty < sh {
+                let i = (ty * sw + tx) as usize;
+                buf[i] = newyear::over(buf[i], (29, 39, 51), m);
+            }
+        }
+    }
+}
+
 /// Is a game, a film in full screen or a presentation running? Then the show rests.
 /// The "full screen application" answer of Windows is not used: with only the desktop open it means our own
 /// show window (0.1.5 stopped then). So the active window itself is looked at.
@@ -238,7 +253,17 @@ impl Screen {
             DeleteDC(dc);
             return None;
         }
-        Some(Screen { hwnd, mon, show: Show::new(mon.w, mon.h, seed), dc, bmp, old, bits, drawn: Vec::new(), title: None, count: None, first: true })
+        let santa = if mon.primary {
+            // he walks on the taskbar
+            let mut mi: MONITORINFO = std::mem::zeroed();
+            mi.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+            let ok = GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &mut mi) != 0;
+            let floor = if ok { mi.rcWork.bottom - mi.rcMonitor.top } else { h_ };
+            Santa::new(mon.w, mon.h, floor.clamp(h_ / 2, h_), (seed ^ 0x5a17a).wrapping_mul(0x9e37_79b9_7f4a_7c15))
+        } else {
+            None
+        };
+        Some(Screen { hwnd, mon, show: Show::new(mon.w, mon.h, seed), dc, bmp, old, bits, drawn: Vec::new(), title: None, count: None, santa, speech: None, first: true })
     }
 
     unsafe fn frame(&mut self) {
@@ -275,6 +300,22 @@ impl Screen {
                     }
                 }
                 None => self.count = None,
+            }
+        }
+        if let Some(santa) = &mut self.santa {
+            santa.step(FRAME_MS as f32 / 1000.0, newyear::just_now(t));
+            santa.draw(buf, &mut self.drawn);
+            match santa.bubble() {
+                Some(b) => {
+                    if self.speech.as_ref().map(|l| l.text != b.text).unwrap_or(true) {
+                        self.speech = label(b.text, santa.letters(), 0, 0, w_ / 2);
+                    }
+                    if let Some(l) = &mut self.speech {
+                        (l.x, l.y) = santa::draw_bubble(buf, w_, h_, &b, (l.w, l.h), &mut self.drawn);
+                        ink(buf, w_, h_, l);
+                    }
+                }
+                None => self.speech = None,
             }
         }
         // tell Windows only about the part that changed
