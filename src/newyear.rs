@@ -67,6 +67,15 @@ pub fn test_time(elapsed: i64) -> Local {
     }
 }
 
+/// Is the active window a full-screen program (game, film)? `class` = its window class. The desktop, the taskbar,
+/// the Start menu, the task view and our own windows also cover the screen, but are not programs; a window with
+/// a title bar is only maximised.
+pub fn full_screen_app(class: &str, covers_monitor: bool, title_bar: bool) -> bool {
+    const SHELL: [&str; 8] = ["Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd", "Windows.UI.Core.CoreWindow",
+                              "XamlExplorerHostIslandWindow", "MultitaskingViewFrame", "ForegroundStaging"];
+    covers_monitor && !title_bar && !SHELL.contains(&class) && !class.starts_with("Wallpapers")
+}
+
 // ---------------------------------------------------------------- fireworks
 
 const COLORS: [(u8, u8, u8); 7] =
@@ -323,6 +332,16 @@ mod tests {
             }
         }
         assert!(sparks_seen);
+    }
+
+    #[test]
+    fn show_runs_on_an_empty_desktop() {
+        for shell in ["Progman", "WorkerW", "Shell_TrayWnd", "Windows.UI.Core.CoreWindow", "WallpapersNewYear"] {
+            assert!(!full_screen_app(shell, true, false), "{shell}");
+        }
+        assert!(full_screen_app("UnityWndClass", true, false));
+        assert!(!full_screen_app("Notepad", true, true)); // maximised
+        assert!(!full_screen_app("Notepad", false, true));
     }
 
     #[test]

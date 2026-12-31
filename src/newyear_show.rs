@@ -197,10 +197,31 @@ fn put(buf: &mut [u32], sw: i32, sh: i32, l: &Label, color: (u8, u8, u8), drawn:
 }
 
 /// Is a game, a film in full screen or a presentation running? Then the show rests.
+/// The "full screen application" answer of Windows is not used: with only the desktop open it means our own
+/// show window (0.1.5 stopped then). So the active window itself is looked at.
 unsafe fn busy() -> bool {
     let mut state = 0;
-    // 2 full screen application, 3 full screen Direct3D, 4 presentation
-    SHQueryUserNotificationState(&mut state) == 0 && matches!(state, 2..=4)
+    // 4 = presentation mode
+    if SHQueryUserNotificationState(&mut state) == 0 && state == 4 {
+        return true;
+    }
+    let h = GetForegroundWindow();
+    if h.is_null() || IsWindowVisible(h) == 0 {
+        return false;
+    }
+    let mut name = [0u16; 128];
+    let n = GetClassNameW(h, name.as_mut_ptr(), name.len() as i32).max(0) as usize;
+    let mut r: RECT = std::mem::zeroed();
+    GetWindowRect(h, &mut r);
+    let mut mi: MONITORINFO = std::mem::zeroed();
+    mi.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+    if GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mut mi) == 0 {
+        return false;
+    }
+    let m = mi.rcMonitor;
+    let covers = r.left <= m.left && r.top <= m.top && r.right >= m.right && r.bottom >= m.bottom;
+    let title_bar = GetWindowLongW(h, GWL_STYLE) as u32 & WS_CAPTION == WS_CAPTION;
+    newyear::full_screen_app(&String::from_utf16_lossy(&name[..n]), covers, title_bar)
 }
 
 impl Screen {
