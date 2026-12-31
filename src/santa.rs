@@ -12,7 +12,7 @@ const SHEET: &[u8] = include_bytes!("../res/newyear_figures.png");
 /// The sheet: cells of 270 × 200 units, two pixels per unit, eight in a row; the feet are at (135, 190) of a cell.
 const CELL: (u32, u32) = (540, 400);
 const FOOT: (f32, f32) = (270.0, 380.0);
-const CELLS: usize = 32;
+const CELLS: usize = 47;
 
 // cells of the sheet
 const WALK: usize = 0; // 8 phases
@@ -30,6 +30,10 @@ const MAN_HAT: usize = 25;
 const MAN_ANGRY: usize = 26;
 const SLEIGH: usize = 27; // 2
 const GIFT: usize = 29; // 3
+const MAIDEN: usize = 32; // standing, arm out, arm out with the beard, standing with the beard
+const MISTLE: usize = 36; // Santa with mistletoe: standing, 4 phases of walking
+const SHAVED: usize = 41; // without the beard: standing, 4 phases of walking
+const ICE: usize = 46;
 
 /// One picture: premultiplied RGBA; (ox, oy) = where the feet are.
 struct Sprite {
@@ -161,6 +165,7 @@ enum Who {
     Santa,
     Man,
     Sleigh,
+    Maiden,
 }
 
 /// A speech bubble for the caller: the tip is at (x, y); `below`: the bubble hangs under the tip.
@@ -185,6 +190,11 @@ const TREE_STOP: &str = "Стій! Ялинко, до ноги!";
 const TREE_STAR: &str = "Отак. Тепер Новий рік.";
 const TREE_GONE: &str = "…Ну й скачи.";
 const NEW_YEAR: &str = "З Новим роком. Кхе-кхе.";
+const MAIDEN_HI: &str = "Снігуронько! Дивись, омела!";
+const COOL: &str = "Охолонь, дідусю.";
+const BRR: &str = "Б-р-р… Це був флірт.";
+const BEARD: &str = "Ха! Борода ж несправжня!";
+const BEARD_BACK: &str = "Віддай! Без неї я просто дядько!";
 const DEER: &str = "Олене, куди ти кермуєш?!";
 const PRESENT: &str = "Це не тобі. Гаразд, тобі.";
 
@@ -222,6 +232,38 @@ enum Step {
     /// it jumps over his head and away
     TreeOff,
     Fly,
+    /// she walks in to x, he to his place
+    MaidenIn(f32),
+    MaidenSay(&'static str, f32),
+    /// her arm goes out
+    Cast(f32),
+    /// what happens to him then
+    Dress(Look),
+    /// she throws a snowball
+    Snowball,
+    /// she goes (running?), nobody waits for her
+    MaidenGo(bool),
+    MaidenGone,
+    /// the ice shakes and breaks
+    Thaw,
+}
+
+/// How he looks now.
+#[derive(Clone, Copy, PartialEq)]
+enum Look {
+    Normal,
+    Mistletoe,
+    Shaved,
+    Frozen,
+}
+
+struct Maiden {
+    x: f32,
+    to: f32,
+    speed: f32,
+    back: bool,
+    cast: bool,
+    beard: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -231,6 +273,8 @@ enum Trick {
     Stunt,
     Tree,
     Sleigh,
+    /// Snegurochka; 0 = ice, 1 = the beard, 2 = a snowball
+    Maiden(usize),
 }
 
 /// Something that bounces: the tree or a present. (x, y) = its foot.
@@ -293,6 +337,10 @@ pub struct Santa {
     pivot: f32,
     say: Option<(Who, &'static str, f32)>,
     man: Option<Man>,
+    maiden: Option<Maiden>,
+    look: Look,
+    snowball: Option<(f32, f32)>,
+    first: bool,
     tree: Option<Body>,
     lit: bool,
     sleigh: Option<(f32, f32, f32)>,
@@ -327,6 +375,10 @@ impl Santa {
             pivot: 0.0,
             say: None,
             man: None,
+            maiden: None,
+            look: Look::Normal,
+            snowball: None,
+            first: true,
             tree: None,
             lit: false,
             sleigh: None,
@@ -365,6 +417,21 @@ impl Santa {
         }
         self.bits.retain(|b| b.life > 0.0);
 
+        let edge = self.right() + 1.0;
+        if let Some(m) = &mut self.maiden {
+            let d = m.to - m.x;
+            let most = m.speed * self.u * dt;
+            if d.abs() <= most {
+                m.x = m.to;
+            } else {
+                m.back = d < 0.0;
+                m.x += most * d.signum();
+            }
+            if m.to >= edge && m.x >= edge {
+                self.maiden = None;
+            }
+        }
+
         let Some(step) = self.steps.front().copied() else {
             self.wait -= dt;
             if new_year && !self.greeted {
@@ -383,6 +450,8 @@ impl Santa {
                 // off the stage
                 self.x = self.left();
                 self.man = None;
+                self.maiden = None;
+                self.look = Look::Normal;
                 self.tree = None;
                 self.sleigh = None;
                 self.wait = self.between(6.0, 14.0);
@@ -407,9 +476,17 @@ impl Santa {
         if self.bag.is_empty() {
             // every trick once, in a new order
             let mut all = vec![Trick::Hello, Trick::Snowman, Trick::Stunt, Trick::Tree, Trick::Sleigh];
+            if !self.first {
+                all.push(Trick::Maiden(self.rng.below(3)));
+            }
             while !all.is_empty() {
                 let i = self.rng.below(all.len());
                 self.bag.push(all.swap_remove(i));
+            }
+            if self.first {
+                // the show opens with her
+                self.first = false;
+                self.bag.push(Trick::Maiden(self.rng.below(3)));
             }
         }
         if let Some(t) = self.bag.pop() {
@@ -480,6 +557,45 @@ impl Santa {
                 Step::Walk(left, false),
             ],
             Trick::Sleigh => vec![Step::Fly],
+            Trick::Maiden(end) => {
+                let her = w * 0.8;
+                let mut s = vec![
+                    Step::MaidenIn(her),
+                    Step::Dress(Look::Mistletoe),
+                    Step::Say(MAIDEN_HI, 2.2, Pose::Stand),
+                    Step::Walk(her - 66.0 * u, true),
+                    Step::Cast(0.35),
+                ];
+                match end {
+                    0 => s.extend([
+                        Step::Dress(Look::Frozen),
+                        Step::MaidenSay(COOL, 2.0),
+                        Step::MaidenGo(false),
+                        Step::Hold(Pose::Stand, 1.2),
+                        Step::Thaw,
+                        Step::Say(BRR, 2.2, Pose::Stand),
+                        Step::Walk(left, false),
+                    ]),
+                    1 => s.extend([
+                        Step::Dress(Look::Shaved),
+                        Step::MaidenSay(BEARD, 2.2),
+                        Step::MaidenGo(true),
+                        Step::Say(BEARD_BACK, 2.4, Pose::Stand),
+                        Step::Walk(right, true),
+                    ]),
+                    _ => s.extend([
+                        Step::Dress(Look::Normal),
+                        Step::Snowball,
+                        Step::Fall(1.6),
+                        Step::MaidenSay(COOL, 2.0),
+                        Step::MaidenGo(false),
+                        Step::Say(OUCH, 2.0, Pose::Stand),
+                        Step::Walk(left, false),
+                    ]),
+                }
+                s.push(Step::MaidenGone);
+                s
+            }
         };
         self.go(steps);
     }
@@ -613,7 +729,7 @@ impl Santa {
             Step::TreeLight => {
                 self.lit = true;
                 if let Some(t) = self.tree {
-                    self.burst(t.x, t.y - 120.0 * u, 18);
+                    self.burst(t.x, t.y - 120.0 * u, 18, false);
                 }
                 true
             }
@@ -641,6 +757,78 @@ impl Santa {
                 gone
             }
             Step::Fly => self.fly(dt),
+            Step::MaidenIn(her) => {
+                if self.t <= dt * 1.5 {
+                    self.maiden = Some(Maiden { x: self.right(), to: her, speed: 240.0, back: true, cast: false, beard: false });
+                }
+                let there = self.walk(self.w * 0.12, 240.0, dt);
+                if there {
+                    self.stand(STAND);
+                }
+                there && self.maiden.as_ref().map_or(true, |m| m.x == her)
+            }
+            Step::MaidenSay(text, secs) => {
+                self.pose(Pose::Stand);
+                self.say = Some((Who::Maiden, text, 0.1));
+                self.t >= secs
+            }
+            Step::Cast(secs) => {
+                self.pose(Pose::Stand);
+                if let Some(m) = &mut self.maiden {
+                    m.cast = true;
+                }
+                self.t >= secs
+            }
+            Step::Dress(look) => {
+                self.look = look;
+                self.stand(STAND);
+                if look == Look::Frozen {
+                    self.burst(self.x, self.floor - 80.0 * u, 26, true);
+                }
+                if let Some(m) = &mut self.maiden {
+                    m.beard = look == Look::Shaved;
+                    // for the snowball the arm stays out
+                    m.cast &= look != Look::Frozen;
+                }
+                true
+            }
+            Step::Snowball => {
+                self.pose(Pose::Stand);
+                let k = (self.t / 0.24).min(1.0);
+                let from = self.maiden.as_ref().map_or(self.x, |m| m.x) - 36.0 * u;
+                self.snowball = Some((from + (self.x + 8.0 * u - from) * k, self.floor - (72.0 + 16.0 * k) * u));
+                if k >= 1.0 {
+                    self.snowball = None;
+                    self.burst(self.x, self.floor - 88.0 * u, 20, true);
+                    if let Some(m) = &mut self.maiden {
+                        m.cast = false;
+                    }
+                }
+                k >= 1.0
+            }
+            Step::MaidenGo(run) => {
+                let to = self.right() + 2.0;
+                if let Some(m) = &mut self.maiden {
+                    m.to = to;
+                    m.speed = if run { 560.0 } else { 240.0 };
+                    m.cast = false;
+                }
+                true
+            }
+            Step::MaidenGone => {
+                self.stand(STAND);
+                self.maiden.is_none()
+            }
+            Step::Thaw => {
+                self.stand(STAND);
+                self.rot = (self.t * 40.0).sin() * 2.5;
+                let over = self.t >= 1.0;
+                if over {
+                    self.look = Look::Normal;
+                    self.burst(self.x, self.floor - 70.0 * u, 30, true);
+                }
+                over
+            }
         }
     }
 
@@ -700,7 +888,7 @@ impl Santa {
         for g in &mut gifts {
             self.bounce(g, dt, 0, false);
             if g.rest > 0.5 {
-                self.burst(g.x, g.y - 20.0 * u, 26);
+                self.burst(g.x, g.y - 20.0 * u, 26, false);
             }
         }
         gifts.retain(|g| g.rest <= 0.5);
@@ -708,13 +896,13 @@ impl Santa {
         k >= 1.0 && (self.gifts.is_empty() || self.t > 25.0)
     }
 
-    fn burst(&mut self, x: f32, y: f32, n: usize) {
+    fn burst(&mut self, x: f32, y: f32, n: usize, snow: bool) {
         const C: [(u8, u8, u8); 5] = [(255, 213, 74), (255, 122, 89), (127, 211, 255), (255, 95, 162), (140, 255, 138)];
         for i in 0..n {
             let a = i as f32 / n as f32 * 6.283;
             let v = self.between(90.0, 230.0) * self.u;
             let life = self.between(0.7, 1.3);
-            self.bits.push(Bit { x, y, vx: a.cos() * v, vy: a.sin() * v - 120.0 * self.u, life, color: C[i % C.len()] });
+            self.bits.push(Bit { x, y, vx: a.cos() * v, vy: a.sin() * v - 120.0 * self.u, life, color: if snow { (225, 240, 255) } else { C[i % C.len()] } });
         }
     }
 
@@ -782,14 +970,43 @@ impl Santa {
         for g in &self.gifts {
             self.draw_body(buf, g, g.cell, drawn);
         }
+        if let Some(m) = &self.maiden {
+            let cell = MAIDEN + match (m.cast, m.beard) { (false, false) => 0, (true, false) => 1, (true, true) => 2, (false, true) => 3 };
+            let mut p = Put { pivot: 14.0 * u, sx: if m.back { -1.0 } else { 1.0 }, ..Put::at(m.x, self.floor) };
+            if m.x != m.to {
+                let run = m.speed > 300.0;
+                let sway = (self.time / if run { 0.44 } else { 1.0 } * 6.283).sin();
+                p.rot = if run { p.sx * (10.0 + 2.0 * sway) } else { 4.0 * sway };
+                p.y -= (if run { 9.0 } else { 5.0 }) * (0.5 + 0.5 * sway) * u;
+            }
+            blit(buf, w, h, &self.art[cell], p, drawn);
+        }
+        if let Some((x, y)) = self.snowball {
+            dot(buf, w, h, x as i32, y as i32, (7.0 * u) as i32, (255, 255, 255), 255, drawn);
+        }
         if !self.steps.is_empty() && self.x > self.left() && self.x < self.right() {
             let side = if self.back { -1.0 } else { 1.0 };
             let p = Put { rot: self.rot, pivot: self.pivot, sx: side, ..Put::at(self.x, self.floor - self.lift) };
-            blit(buf, w, h, &self.art[self.cell], p, drawn);
+            blit(buf, w, h, &self.art[self.dressed()], p, drawn);
         }
         for b in &self.bits {
             let a = (b.life * 400.0).min(255.0) as u32;
             dot(buf, w, h, b.x as i32, b.y as i32, (3.0 * u) as i32, b.color, a, drawn);
+        }
+    }
+
+    /// The picture of him as he looks now.
+    fn dressed(&self) -> usize {
+        let base = match self.look {
+            Look::Normal => return self.cell,
+            Look::Frozen => return ICE,
+            Look::Mistletoe => MISTLE,
+            Look::Shaved => SHAVED,
+        };
+        match self.cell {
+            c if c < WALK + 8 => base + 1 + (c - WALK) / 2,
+            STAND => base,
+            c => c,
         }
     }
 
@@ -838,12 +1055,16 @@ impl Santa {
                 let m = self.man.as_ref()?;
                 (m.x, m.y - 142.0 * u, false)
             }
+            Who::Maiden => {
+                let m = self.maiden.as_ref()?;
+                (m.x, self.floor - 138.0 * u, false)
+            }
             Who::Sleigh => {
                 let (x, y, _) = self.sleigh?;
                 (x - 70.0 * u, y + 8.0 * u, true)
             }
         };
-        let left = if who == Who::Santa && self.man.is_some() { 60.0 * u } else { 0.0 };
+        let left = if who == Who::Santa && (self.man.is_some() || self.look != Look::Normal && self.x > self.w * 0.5) { 60.0 * u } else { 0.0 };
         Some(Bubble { text, x: x as i32, y: y as i32, below, left: left as i32 })
     }
 
@@ -921,7 +1142,8 @@ mod tests {
         let mut s = santa(3);
         let mut buf = vec![0u32; (W * H) as usize];
         let mut drawn = Vec::new();
-        for trick in [Trick::Hello, Trick::Snowman, Trick::Stunt, Trick::Stunt, Trick::Stunt, Trick::Tree, Trick::Tree, Trick::Sleigh] {
+        for trick in [Trick::Hello, Trick::Snowman, Trick::Stunt, Trick::Stunt, Trick::Stunt, Trick::Tree, Trick::Tree, Trick::Sleigh,
+                      Trick::Maiden(0), Trick::Maiden(1), Trick::Maiden(2)] {
             s.start(trick);
             let (mut secs, mut seen, mut said) = (0.0, false, false);
             while !s.steps.is_empty() {
@@ -939,6 +1161,7 @@ mod tests {
             }
             assert!(seen && said);
             assert!(s.man.is_none() && s.tree.is_none() && s.sleigh.is_none() && s.gifts.is_empty());
+            assert!(s.maiden.is_none() && s.snowball.is_none() && s.look == Look::Normal);
         }
     }
 
